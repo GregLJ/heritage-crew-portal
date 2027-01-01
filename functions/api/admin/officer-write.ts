@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 //   { action: "appoint", memberId, positionTypeId, startDate, isActing?, actingReason?, notes?,
 //     voteOverrideApproved?, voteOverrideReason? }
 //   { action: "end", memberId, positionId, endDate }
-// An acting rule that is not met answers 400 with overrideAllowed: true.
+// A rule that only a vote can set aside answers 400 with overrideAllowed: true.
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const db = serviceDb(env);
   const caller = await resolveTier(db, await callerUserId(request, db));
@@ -95,19 +95,24 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const refusal = await taken();
   if (refusal) return refusal;
 
-  // The acting rules. A missing reason can't be overridden; the other two can.
+  if (isActing && !actingReason) return json({ error: "an acting appointment needs a reason" }, 400);
+
+  // The rules a vote override can set aside. Official: Full Patch only, so not Retired,
+  // which ranks above Prospect. Acting: what the position type allows.
+  const { data: statuses, error: e4 } = await db.from("patch_status").select("id, name, rank_order");
+  if (e4) return json({ error: "status lookup failed" }, 500);
+  const status = statuses.find((s) => s.id === member.current_patch_status_id);
+  const thisMember = `this member is ${status?.name ?? "of unknown status"}`;
   let broken: string | null = null;
-  if (isActing) {
-    if (!actingReason) return json({ error: "an acting appointment needs a reason" }, 400);
+  if (!isActing) {
+    if (status?.name !== "Full Patch") broken = `${type.title} needs Full Patch; ${thisMember}`;
+  } else {
     if (type.can_be_acting !== true) broken = `${type.title} cannot be held as acting`;
     else if (type.acting_min_patch_rank !== null) {
-      const { data: statuses, error } = await db.from("patch_status").select("id, name, rank_order");
-      if (error) return json({ error: "status lookup failed" }, 500);
-      const status = statuses.find((s) => s.id === member.current_patch_status_id);
       // A lower rank_order is more senior.
       if (!status || status.rank_order === null || status.rank_order > type.acting_min_patch_rank) {
         const minimum = statuses.find((s) => s.rank_order === type.acting_min_patch_rank)?.name;
-        broken = `acting ${type.title} needs ${minimum ?? `rank ${type.acting_min_patch_rank}`} or higher; this member is ${status?.name ?? "of unknown status"}`;
+        broken = `acting ${type.title} needs ${minimum ?? `rank ${type.acting_min_patch_rank}`} or higher; ${thisMember}`;
       }
     }
   }
