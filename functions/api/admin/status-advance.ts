@@ -17,7 +17,7 @@ const DATE_COLUMN: Record<string, string | null> = {
   "Retired": "retired_date",
 };
 
-// Minimum days at the current status, for these single steps only.
+// Minimum days at the current status. Friend of > Supporter has none.
 const MIN_DAYS: Record<string, number> = {
   "Supporter>Hangaround": 30,
   "Hangaround>Prospect": 30,
@@ -69,6 +69,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (!current || currentIndex < 0) return json({ error: "the member's current status is unknown" }, 400);
   if (!target || targetIndex < 0) return json({ error: "unknown status" }, 400);
   if (targetIndex <= currentIndex) return json({ error: "must_advance_forward" }, 409);
+  // One step at a time, so no waiting period can be skipped.
+  if (targetIndex !== currentIndex + 1) return json({ error: "one_step_only" }, 409);
 
   const currentColumn = DATE_COLUMN[current.name];
   const since: string | null = currentColumn ? member[currentColumn] : null;

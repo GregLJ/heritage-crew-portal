@@ -191,6 +191,7 @@ const LADDER = ["Friend of", "Supporter", "Hangaround", "Prospect", "Full Patch"
 const ERROR_TEXT = {
   duplicate_email: "that email is already used by another member",
   must_advance_forward: "the new status must be above the current one",
+  one_step_only: "a member can only move up one status at a time",
 };
 const statusLabel = (name) => name === "Friend of" ? "Friend of the Club — no patch yet" : name ?? "Unknown";
 
@@ -334,11 +335,11 @@ async function loadDetail(id) {
   $("detail").classList.remove("hidden");
 
   const rung = LADDER.indexOf(data.status);
-  const above = rung < 0 ? [] : LADDER.slice(rung + 1);
-  $("advance-to").replaceChildren(...above.map((name) => new Option(name, name)));
+  const next = rung < 0 ? [] : LADDER.slice(rung + 1, rung + 2); // one step at a time
+  $("advance-to").replaceChildren(...next.map((name) => new Option(name, name, true, true)));
   $("advance-date").value = today();
   $("advance-note").value = "";
-  $("advance").classList.toggle("hidden", above.length === 0);
+  $("advance").classList.toggle("hidden", next.length === 0);
 }
 
 async function writeDetail(body, done) {
