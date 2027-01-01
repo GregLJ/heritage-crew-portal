@@ -1,0 +1,16 @@
+{
+  "name": "heritage-crew-portal",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler pages dev"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261229.1",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  }
+}
