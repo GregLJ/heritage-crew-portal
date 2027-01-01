@@ -58,7 +58,6 @@
 <header id="topbar">
   <h1>Heritage Crew Portal</h1>
   <div id="session">
-    <label class="admin-only"><input id="roster-test" type="checkbox"> Include test rows</label>
     <span>Signed in as <strong id="who"></strong></span>
     <button id="signout">Sign out</button>
   </div>
@@ -133,7 +132,10 @@
           <div class="split">
             <div>
               <h2>Roster</h2>
-              <p><label><input id="roster-inactive" type="checkbox"> Include inactive</label></p>
+              <p>
+                <label><input id="roster-inactive" type="checkbox"> Include inactive</label>
+                <label><input id="roster-test" type="checkbox"> Include test rows</label>
+              </p>
               <p id="roster-msg" role="status"></p>
               <div class="scroll">
                 <table>
@@ -335,7 +337,6 @@ async function rosterApi(path, body) {
   const run = rosterRun;
   rosterBusy++;
   $("roster-controls").disabled = true;
-  $("roster-test").disabled = true; // it sits in the top bar, outside the fieldset
   try {
     const { data: { session } } = await supabase.auth.getSession();
     const headers = { authorization: `Bearer ${session?.access_token}` };
@@ -358,7 +359,6 @@ async function rosterApi(path, body) {
   } finally {
     rosterBusy--;
     $("roster-controls").disabled = rosterBusy > 0;
-    $("roster-test").disabled = rosterBusy > 0;
   }
 }
 
