@@ -1,15 +1,10 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
+import { cleanText, isDate } from "../../_shared/validate.ts";
 
 const OPTIONAL_TEXT = ["roadname", "email", "phone", "notes"] as const;
 const OPTIONAL_DATES = ["date_joined", "date_of_birth"] as const;
-
-function isDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
-}
 
 /** Escapes LIKE wildcards, so ilike means "equal, ignoring case". */
 const literal = (value: string) => value.replace(/[\\%_]/g, "\\$&");
@@ -26,14 +21,14 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const text = new Map<string, string | null>();
   for (const key of ["first_name", "last_name"]) {
-    const value = body[key];
-    if (typeof value !== "string" || value.trim() === "") return json({ error: `${key} is required` }, 400);
-    text.set(key, value.trim());
+    const value = cleanText(body[key]);
+    if (value === null) return json({ error: `${key} is required` }, 400);
+    text.set(key, value);
   }
   for (const key of [...OPTIONAL_TEXT, ...OPTIONAL_DATES]) {
     const value = body[key] ?? null;
     if (value !== null && typeof value !== "string") return json({ error: `${key} must be text` }, 400);
-    text.set(key, value?.trim() || null);
+    text.set(key, cleanText(value));
   }
   for (const key of OPTIONAL_DATES) {
     const value = text.get(key);

@@ -2,9 +2,9 @@ import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
 import { GROUPS, addNote, parseGroups, readContact, saveGroup } from "../../_shared/member-contact.ts";
+import { cleanText, isDate } from "../../_shared/validate.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The only members columns "update" may write. Never add is_admin, is_test,
 // current_patch_status_id or auth_user_id here.
@@ -20,24 +20,29 @@ const EDITABLE = new Map<string, { type: "text" | "date" | "boolean"; required?:
   ["is_active", { type: "boolean" }],
 ]);
 
-/** Returns what is wrong with the fields, or null when they are fine. */
-function problem(fields: Record<string, unknown>): string | null {
-  const entries = Object.entries(fields);
+/** Checks the "fields" part of an update. Returns the clean values, or what is wrong. */
+function parseFields(fields: object): Record<string, string | boolean | null> | string {
+  const entries = Object.entries(fields) as [string, unknown][];
   if (entries.length === 0) return "fields is empty";
+  const values: Record<string, string | boolean | null> = {};
   for (const [key, value] of entries) {
     const rule = EDITABLE.get(key);
     if (!rule) return `field not allowed: ${key}`;
     if (rule.type === "boolean") {
       if (typeof value !== "boolean") return `${key} must be true or false`;
-    } else if (value === null) {
+      values[key] = value;
+      continue;
+    }
+    const text = cleanText(value);
+    if (text === null) {
       if (rule.required) return `${key} is required`;
-    } else if (typeof value !== "string" || value.trim() === "") {
-      return rule.required ? `${key} is required` : `${key} must be text, or null to clear it`;
-    } else if (rule.type === "date" && !DATE.test(value)) {
+      if (value !== null) return `${key} must be text, or null to clear it`;
+    } else if (rule.type === "date" && !isDate(text)) {
       return `${key} must be a date (YYYY-MM-DD)`;
     }
+    values[key] = text;
   }
-  return null;
+  return values;
 }
 
 // POST /api/admin/member-write
@@ -59,8 +64,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (action === "add_note") {
-    if (typeof note !== "string" || note.trim() === "") return json({ error: "note is required" }, 400);
-    const { data, error } = await addNote(db, memberId, note.trim(), caller.memberId);
+    const text = cleanText(note);
+    if (text === null) return json({ error: "note is required" }, 400);
+    const { data, error } = await addNote(db, memberId, text, caller.memberId);
     if (error?.code === "23503") return json({ error: "not found" }, 404); // no such member
     if (error) return json({ error: "the note could not be added" }, 500);
     return json({ ok: true, note: data });
@@ -75,9 +81,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       if (typeof fields !== "object" || fields === null || Array.isArray(fields)) {
         return json({ error: "fields must be an object" }, 400);
       }
-      changes = fields as Record<string, unknown>;
-      const wrong = problem(changes);
-      if (wrong) return json({ error: wrong }, 400);
+      const parsed = parseFields(fields);
+      if (typeof parsed === "string") return json({ error: parsed }, 400);
+      changes = parsed;
     }
     if (groups !== undefined) {
       const parsed = parseGroups(groups);
