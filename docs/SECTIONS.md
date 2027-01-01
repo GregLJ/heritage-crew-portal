@@ -9,3 +9,4 @@
 | S05 | Repository Setup               | done   | .gitignore, CLAUDE.md, docs/SECTIONS.md     |
 | S03 | resolveTier() authorization    | done   | functions/_shared/tier.ts                   |
 | S06 | Project Scaffold & Typecheck   | done   | package.json, tsconfig.json, wrangler.toml, public/.gitkeep, .dev.vars.example |
+| S07 | Live resolveTier() Check      | done   | scripts/check-tier.ts                       |

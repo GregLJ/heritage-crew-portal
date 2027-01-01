@@ -1,8 +1,9 @@
 {
   "name": "heritage-crew-portal",
   "private": true,
+  "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p scripts/tsconfig.json",
     "dev": "wrangler pages dev"
   },
   "dependencies": {
@@ -10,6 +11,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261229.1",
+    "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "wrangler": "^4.177.0"
   },
