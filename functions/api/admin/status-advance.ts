@@ -1,13 +1,9 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
-import { eligibleOn } from "../../_shared/eligibility.ts";
+import { eligibleOn, LADDER } from "../../_shared/eligibility.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// Seniority is this order and nothing else. patch_status.rank_order is for display.
-// public/index.html has a copy for its dropdown; this one decides.
-const LADDER = ["Friend of", "Supporter", "Hangaround", "Prospect", "Full Patch", "Retired"];
 
 const DATE_COLUMN: Record<string, string | null> = {
   "Friend of": null,

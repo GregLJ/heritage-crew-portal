@@ -1,17 +1,7 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
-import { eligibleOn } from "../../_shared/eligibility.ts";
-
-// The date a member reached each status. Friends of the club have no status date.
-const TENURE_COLUMN = {
-  "Friend of": "date_joined",
-  "Supporter": "supporter_date",
-  "Hangaround": "hangaround_date",
-  "Prospect": "prospect_date",
-  "Full Patch": "full_patch_date",
-  "Retired": "retired_date",
-} as const;
+import { eligibleOn, statusDate } from "../../_shared/eligibility.ts";
 
 // Ascending, with missing values last.
 function compare<T extends number | string>(a: T | null, b: T | null): number {
@@ -74,8 +64,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const { date_joined, supporter_date, hangaround_date, prospect_date, full_patch_date, retired_date, ...shown } = m;
     const dates = { date_joined, supporter_date, hangaround_date, prospect_date, full_patch_date, retired_date };
     const status = statusById.get(m.current_patch_status_id);
-    const column = TENURE_COLUMN[status?.name as keyof typeof TENURE_COLUMN];
-    const since = (column ? dates[column] : null) as string | null;
+    const since = statusDate(status?.name ?? null, dates);
     return {
       position: officerOrder.get(m.id) ?? null,
       rank: (status?.rank_order ?? null) as number | null,

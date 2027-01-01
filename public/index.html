@@ -50,6 +50,9 @@
  .card input:not([type="checkbox"]), .card select { width: 100%; min-width: 0; }
  #detail.hidden ~ .history, #detail:not(.hidden) ~ .empty { display: none; }
 
+ .report-table { overflow-x: auto; margin-bottom: 1rem; }
+ #report-output h4 { margin-top: .75rem; }
+
  #add { max-width: 48rem; }
  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 1rem; }
 
@@ -91,6 +94,7 @@
       <button id="tab-pending" type="button">Pending</button>
       <button id="tab-roster" type="button">Roster</button>
       <button id="tab-add" type="button">Add member</button>
+      <button id="tab-reports" type="button">Reports</button>
       <button id="tab-me" type="button">My access</button>
     </nav>
     <div id="panel-me" class="off">
@@ -132,6 +136,20 @@
             <p id="add-msg" role="status"></p>
             <button id="add-create" type="submit">Create</button>
           </form>
+        </div>
+        <div id="panel-reports" class="off">
+          <h2>Reports</h2>
+          <p>
+            <label>Report
+              <select id="report-select">
+                <option value="eligibility">Eligibility — eligible now and upcoming</option>
+              </select>
+            </label>
+            <button id="report-generate" type="button">Generate</button>
+            <button id="report-copy" type="button" class="hidden">Copy report</button>
+          </p>
+          <p id="report-msg" role="status"></p>
+          <div id="report-output"></div>
         </div>
         <div id="panel-roster" class="off">
           <div class="split">
@@ -227,7 +245,7 @@ try {
 
 // ---- Tabs ----
 // Tabs use the "off" class. "hidden" stays with the code that checks access.
-const TABS = ["pending", "roster", "add", "me"];
+const TABS = ["pending", "roster", "add", "reports", "me"];
 let tabUser = null; // who the current tab was chosen for, so a refresh keeps it
 
 function openTab(name) {
@@ -329,6 +347,7 @@ let rosterBusy = 0;   // requests in flight
 function hideRoster() {
   rosterRun++;
   detail = null;
+  clearReport();
   $("roster").classList.add("hidden");
   $("detail").classList.add("hidden");
   $("advance").classList.add("hidden");
@@ -369,6 +388,106 @@ async function rosterApi(path, body) {
     $("roster-controls").disabled = rosterBusy > 0;
   }
 }
+
+// ---- Reports ----
+let reportText = ""; // the report on the page, as tab-separated text for copying
+
+function clearReport() {
+  reportText = "";
+  $("report-output").replaceChildren();
+  $("report-msg").textContent = "";
+  $("report-copy").classList.add("hidden");
+}
+
+// The page and the copied text are both made from the same blocks:
+// { tag, text } for a line, or { columns, rows } for a table.
+function renderReport(blocks) {
+  $("report-output").replaceChildren(...blocks.map((block) => {
+    const element = document.createElement(block.tag ?? "div");
+    if (block.tag) { element.textContent = block.text; return element; }
+    const head = document.createElement("tr");
+    for (const column of block.columns) {
+      const cell = document.createElement("th");
+      cell.textContent = column;
+      head.append(cell);
+    }
+    const table = document.createElement("table");
+    table.append(head, ...block.rows.map(tableRow));
+    element.className = "report-table";
+    element.append(table);
+    return element;
+  }));
+  const line = (cells) => cells.map((cell) => cell.replace(/\s+/g, " ")).join("\t");
+  reportText = blocks.map((block) => block.tag
+    ? (block.tag === "h3" || block.tag === "h4" ? "\n" : "") + block.text
+    : [block.columns, ...block.rows].map(line).join("\n")).join("\n") + "\n";
+  $("report-copy").classList.remove("hidden");
+}
+
+function eligibilityReport(data) {
+  const name = (m) => `${m.last_name}, ${m.first_name}`;
+  const shown = (status) => status === "Friend of" ? "Friend of the Club" : status;
+  const none = { tag: "p", text: "None" };
+  const now = data.members.filter((m) => m.eligible_now);
+  const upcoming = data.members.filter((m) => m.days_until >= 1 && m.days_until <= 30);
+  const undated = data.members.filter((m) => m.days_until === null);
+
+  const blocks = [
+    { tag: "p", text: `Eligibility — eligible now, and upcoming in the next 30 days. As of ${data.today}.` },
+    { tag: "h3", text: "Eligible now" },
+  ];
+  for (const next of LADDER) {
+    const group = now.filter((m) => m.next_status === next);
+    if (group.length === 0) continue;
+    blocks.push({ tag: "h4", text: `Next: ${next}` }, {
+      columns: ["Name", "Roadname", "Current status", "Since"],
+      rows: group.map((m) => [name(m), m.roadname ?? "", shown(m.status), m.status_date]),
+    });
+  }
+  if (now.length === 0) blocks.push(none);
+
+  blocks.push({ tag: "h3", text: "Upcoming in the next 30 days" }, upcoming.length === 0 ? none : {
+    columns: ["Name", "Roadname", "Current status", "Since", "Next status", "Eligible on", "Days until"],
+    rows: upcoming.map((m) => [name(m), m.roadname ?? "", shown(m.status), m.status_date, m.next_status,
+      m.eligible_on, String(m.days_until)]),
+  });
+
+  // Only when there are any: without a date these members would drop out unnoticed.
+  if (undated.length > 0) {
+    blocks.push({ tag: "h3", text: "No date recorded for their current status" }, {
+      columns: ["Name", "Roadname", "Current status"],
+      rows: undated.map((m) => [name(m), m.roadname ?? "", shown(m.status)]),
+    });
+  }
+  return blocks;
+}
+
+const REPORTS = {
+  eligibility: { path: () => `/api/admin/reports/eligibility?today=${today()}`, build: eligibilityReport },
+};
+
+$("report-generate").addEventListener("click", async () => {
+  const report = REPORTS[$("report-select").value];
+  clearReport();
+  let data;
+  try {
+    data = await rosterApi(report.path());
+  } catch (e) {
+    $("report-msg").textContent = `Couldn't generate the report: ${e.message}.`;
+    return;
+  }
+  if (data) renderReport(report.build(data));
+});
+
+$("report-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(reportText);
+    $("report-msg").textContent = "Copied.";
+  } catch (e) {
+    console.error(e);
+    $("report-msg").textContent = "Couldn't copy. Select the report and copy it yourself.";
+  }
+});
 
 function tableRow(cells) {
   const row = document.createElement("tr");
