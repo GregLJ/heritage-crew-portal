@@ -72,7 +72,7 @@ async function openPage() {
       const id = url.searchParams.get("id");
       return {
         member: { ...members.find((m) => m.id === id) }, contact: structuredClone(contacts[id]),
-        status: "Full Patch", patch_history: [], officer_history: [],
+        status: "Full Patch", patch_history: [], officer_history: [], position_types: [],
       };
     },
   };
@@ -107,7 +107,7 @@ test("Save changes leaves the note draft alone; Add note then saves it", async (
   await view(0);
   $("f-note-note_text").value = "Draft note";
   $("f-roadname").value = "Changed";
-  await submit("detail");
+  await submit("edit");
   assert.equal($("save-msg").textContent, "Saved.");
   assert.deepEqual(writes, [{ action: "update", memberId: "m1", fields: { roadname: "Changed" } }]);
   assert.equal($("f-note-note_text").value, "Draft note");
@@ -124,10 +124,10 @@ test("no other request carries the note draft, and only changing member clears i
   const { $, writes, view, click, submit } = await openPage();
   await view(0);
   $("f-note-note_text").value = "Draft note";
-  await submit("detail");
+  await submit("edit");
   assert.equal($("save-msg").textContent, "No changes to save.");
   $("f-phone-phone_number").value = ""; // deletes the phone group
-  await submit("detail");
+  await submit("edit");
   $("f-date_joined").value = "2020-01-01";
   await submit("other");
   await click("detail-archive");

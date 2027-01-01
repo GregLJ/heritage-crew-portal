@@ -52,9 +52,11 @@
  .card h5 { font-size: .9rem; margin: .75rem 0 .35rem; }
  #notes-list li { white-space: pre-wrap; }
  #notes-list:not(:empty) { margin-bottom: .6rem; }
- #detail-summary dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .15rem .5rem; margin: 0; }
- #detail-summary dt { color: #666; }
- #detail-summary dd { margin: 0; white-space: pre-wrap; }
+ #officer-current .term { margin-bottom: .75rem; }
+ #officer-current .term dl { margin-bottom: .6rem; }
+ #detail-summary dl, #officer-current dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .15rem .5rem; margin: 0; }
+ #detail-summary dt, #officer-current dt { color: #666; }
+ #detail-summary dd, #officer-current dd { margin: 0; white-space: pre-wrap; }
  #detail.hidden ~ #other, #detail.hidden ~ .history, #detail:not(.hidden) ~ .empty { display: none; }
 
  .report-table { overflow-x: auto; margin-bottom: 1rem; }
@@ -179,13 +181,34 @@
             </div>
             <div class="side">
               <p id="detail-msg" role="status"></p>
-              <form id="detail" class="hidden">
+              <div id="detail" class="hidden">
                 <div class="card">
                   <h3 id="detail-name"></h3>
                   <p>Status: <span id="detail-status"></span></p>
                   <div id="detail-summary"></div>
                 </div>
                 <div class="card">
+                  <h4>Officer positions</h4>
+                  <div id="officer-current"></div>
+                  <h5>Past positions</h5>
+                  <ul id="officer-past"></ul>
+                  <form id="appoint">
+                    <h5>Appoint</h5>
+                    <label>Position <select id="appoint-position" required></select></label>
+                    <label>Start date <input id="appoint-start" type="date" required></label>
+                    <label class="check"><input id="appoint-acting" type="checkbox"> Acting</label>
+                    <label id="appoint-reason-row" class="hidden">Acting reason <input id="appoint-reason"></label>
+                    <label>Notes <input id="appoint-notes"></label>
+                    <div id="appoint-override" class="hidden">
+                      <p>This appointment needs a vote override.</p>
+                      <label class="check"><input id="override-approved" type="checkbox"> Vote override approved</label>
+                      <label>Vote override reason <input id="override-reason"></label>
+                    </div>
+                    <button id="appoint-go" type="submit">Appoint</button>
+                  </form>
+                  <p id="officer-msg" role="status"></p>
+                </div>
+                <form id="edit" class="card">
                   <h4>Edit</h4>
                   <h5>Name</h5>
                   <div class="form-grid">
@@ -223,8 +246,8 @@
                   <label>New note <textarea id="f-note-note_text" rows="3"></textarea></label>
                   <button id="note-add" type="button">Add note</button>
                   <span id="note-msg" role="status"></span>
-                </div>
-              </form>
+                </form>
+              </div>
               <form id="other" class="card">
                 <h4>Other details</h4>
                 <label>Date of birth <input id="f-date_of_birth" type="date"></label>
@@ -416,8 +439,9 @@ function hideRoster() {
   $("detail").classList.add("hidden");
   $("advance").classList.add("hidden");
   $("return").classList.add("hidden");
-  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to", "detail-summary", "notes-list"]) $(id).replaceChildren();
-  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "save-msg", "note-msg", "other-msg", "add-msg", "advance-msg"]) $(id).textContent = "";
+  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to", "detail-summary", "notes-list", "officer-current", "officer-past", "appoint-position"]) $(id).replaceChildren();
+  resetAppoint();
+  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "save-msg", "note-msg", "officer-msg", "other-msg", "add-msg", "advance-msg"]) $(id).textContent = "";
   for (const id of ["advance-date", "advance-note", "advance-type", "return-date", "return-note", "f-note-note_text", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
   for (const field of EDIT_FIELDS) editInput(field).value = "";
   for (const name of OTHER_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
@@ -696,8 +720,110 @@ function fillHistory(list, lines) {
   }));
 }
 
+const dashed = (text) => text ? ` — ${text}` : "";
+
+// The Officer positions and Officer history cards. Both show the same rows.
+function fillOfficers(data) {
+  const rows = data.officer_history;
+  if (!rows) {
+    $("officer-current").textContent = data.officer_history_note;
+    $("officer-past").replaceChildren();
+    fillHistory("officer-history", [data.officer_history_note]);
+    return;
+  }
+  const title = (o) => `${o.title ?? "Unknown position"}${o.is_acting ? " (acting)" : ""}`;
+  const line = (o) => `${o.start_date} to ${o.end_date ?? "now"}: ${title(o)}${dashed(o.notes)}`;
+  fillHistory("officer-history", rows.map(line));
+  fillHistory("officer-past", rows.filter((o) => o.end_date).reverse().map(line));
+  const open = rows.filter((o) => !o.end_date);
+  if (open.length === 0) { $("officer-current").textContent = "No current position."; return; }
+  $("officer-current").replaceChildren(...open.map((o) => {
+    const list = document.createElement("dl");
+    for (const [label, value] of [
+      ["Position", o.title ?? "Unknown position"],
+      ["Start date", o.start_date],
+      ["Acting", o.is_acting ? `Yes${dashed(o.acting_reason)}` : "No"],
+      ["Vote override", o.vote_override_approved ? `${o.vote_override_date ?? "No date"}${dashed(o.vote_override_reason)}` : ""],
+      ["Notes", o.notes],
+    ]) {
+      if (!value) continue;
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const text = document.createElement("dd");
+      text.textContent = value;
+      list.append(term, text);
+    }
+    const label = document.createElement("label");
+    const date = document.createElement("input");
+    date.type = "date";
+    date.max = today();
+    date.value = today();
+    label.append("End date ", date);
+    const end = document.createElement("button");
+    end.type = "button";
+    end.textContent = `End ${o.title ?? "position"}`;
+    end.addEventListener("click", () => endPosition(o, title(o), date.value));
+    const term = document.createElement("div");
+    term.className = "term";
+    term.append(list, label, end);
+    return term;
+  }));
+}
+
+function resetAppoint() {
+  $("appoint-position").value = "";
+  $("appoint-start").value = today();
+  for (const id of ["appoint-reason", "appoint-notes"]) $(id).value = "";
+  $("appoint-acting").checked = false;
+  showActing();
+}
+
+// The acting reason is asked for only when acting. The override fields appear only after
+// the server says this appointment needs one, and go away when the appointment changes.
+function showActing() {
+  const acting = $("appoint-acting").checked;
+  $("appoint-reason-row").classList.toggle("hidden", !acting);
+  $("appoint-reason").required = acting;
+  $("appoint-override").classList.add("hidden");
+  $("override-approved").checked = false;
+  $("override-reason").value = "";
+}
+
+// Sends one officer change, then refreshes the officer cards and the roster. The edit form
+// and a note being written are left alone. Returns true if it was recorded.
+async function writeOfficer(body, done) {
+  const memberId = detail.id;
+  $("officer-msg").textContent = "";
+  let data;
+  try {
+    data = await rosterApi("/api/admin/officer-write", { ...body, memberId });
+  } catch (e) {
+    $("officer-msg").textContent = `Not recorded: ${e.message}.`;
+    if (e.body?.overrideAllowed) $("appoint-override").classList.remove("hidden");
+    return false;
+  }
+  if (!data) return false;
+  await loadRoster();
+  try {
+    const fresh = await rosterApi(`/api/admin/member?id=${encodeURIComponent(memberId)}`);
+    if (!fresh || detail?.id !== memberId) return false;
+    fillOfficers(fresh);
+    $("officer-msg").textContent = done;
+  } catch (e) {
+    $("officer-msg").textContent = `${done} Couldn't refresh this card: ${e.message}. Reload the page.`;
+  }
+  return true;
+}
+
+async function endPosition(position, title, endDate) {
+  if (!detail) return;
+  if (!endDate) { $("officer-msg").textContent = "Choose an end date first."; return; }
+  if (!confirm(`End ${title} for ${detail.first_name} ${detail.last_name} on ${endDate}?`)) return;
+  await writeOfficer({ action: "end", positionId: position.id, endDate }, `Ended ${title}.`);
+}
+
 async function loadDetail(id) {
-  for (const id of ["detail-msg", "save-msg", "note-msg", "other-msg", "advance-msg"]) $(id).textContent = "";
+  for (const id of ["detail-msg", "save-msg", "note-msg", "officer-msg", "other-msg", "advance-msg"]) $(id).textContent = "";
   let data;
   try {
     data = await rosterApi(`/api/admin/member?id=${encodeURIComponent(id)}`);
@@ -718,13 +844,12 @@ async function loadDetail(id) {
   fillNotes();
   $("f-note-note_text").value = "";
   fillOtherForm();
-  const note = (text) => text ? ` — ${text}` : "";
   fillHistory("patch-history", data.patch_history.map((p) =>
-    `${p.effective_date} to ${p.end_date ?? "now"}: ${p.status ?? "Unknown status"}${note(p.notes)}`));
-  fillHistory("officer-history", data.officer_history
-    ? data.officer_history.map((o) =>
-      `${o.start_date} to ${o.end_date ?? "now"}: ${o.title ?? "Unknown position"}${o.is_acting ? " (acting)" : ""}${note(o.notes)}`)
-    : [data.officer_history_note]);
+    `${p.effective_date} to ${p.end_date ?? "now"}: ${p.status ?? "Unknown status"}${dashed(p.notes)}`));
+  fillOfficers(data);
+  $("appoint-position").replaceChildren(new Option("Choose a position", ""),
+    ...data.position_types.map((t) => new Option(t.title, String(t.id))));
+  resetAppoint();
   $("detail-status").textContent = statusLabel(data.status);
   $("detail").classList.remove("hidden");
 
@@ -792,7 +917,30 @@ async function renderRoster(isAdmin) {
 
 for (const id of ["roster-inactive", "roster-test"]) $(id).addEventListener("change", loadRoster);
 
-$("detail").addEventListener("submit", async (e) => {
+for (const id of ["appoint-acting", "appoint-position"]) $(id).addEventListener("change", showActing);
+
+$("appoint").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!detail) return;
+  const position = $("appoint-position").selectedOptions[0];
+  if (!position?.value) { $("officer-msg").textContent = "Choose a position first."; return; }
+  const isActing = $("appoint-acting").checked;
+  const body = {
+    action: "appoint",
+    positionTypeId: Number(position.value),
+    startDate: $("appoint-start").value,
+    isActing,
+    actingReason: isActing ? $("appoint-reason").value.trim() || null : null,
+    notes: $("appoint-notes").value.trim() || null,
+  };
+  if (!$("appoint-override").classList.contains("hidden")) {
+    body.voteOverrideApproved = $("override-approved").checked;
+    body.voteOverrideReason = $("override-reason").value.trim() || null;
+  }
+  if (await writeOfficer(body, `Appointed ${position.textContent}${isActing ? " (acting)" : ""}.`)) resetAppoint();
+});
+
+$("edit").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!detail) return;
   const typed = (field) => editInput(field).value.trim();

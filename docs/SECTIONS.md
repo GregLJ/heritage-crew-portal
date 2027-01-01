@@ -18,4 +18,5 @@
 | S13 | Admin create member + advance status | done | functions/api/admin/member-create.ts, functions/api/admin/status-advance.ts, charter-kit/migrations/0003_remove_stray_friend_status.sql, charter-kit/migrations/0004_eligibility_friend_of.sql (not applied), public/index.html |
 | S14 | Member return from retirement (single path: Full Patch, tenure retained) | done | functions/api/admin/member-return.ts, functions/api/admin/status-advance.ts, public/index.html |
 | S15 | Member detail edit (name, contact, emergency contact, vehicle, notes) | done | functions/_shared/member-contact.ts, functions/_shared/member-validation.ts, functions/api/admin/member.ts, functions/api/admin/member-write.ts, public/index.html |
+| S16 | Officer positions (appoint, end, vote override) | done | functions/api/admin/officer-write.ts, functions/api/admin/member.ts, public/index.html |
 | UI  | Admin portal layout — tabs, roster list/detail split, card blocks, labeled forms | done | public/index.html |

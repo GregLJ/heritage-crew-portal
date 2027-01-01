@@ -42,10 +42,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // members, vote_override_recorded_by, is whoever recorded a vote override.
   const { data: offices, error: e4 } = await db
     .from("officer_positions").select("*").eq("member_id", id).order("start_date");
-  const { data: types, error: e5 } = await db.from("officer_position_types").select("id, title");
+  const { data: types, error: e5 } = await db
+    .from("officer_position_types").select("id, title").order("sort_order").order("title");
   if (e4 || e5) {
     return json({
-      member, contact, status, patch_history, officer_history: null,
+      member, contact, status, patch_history, officer_history: null, position_types: [],
       officer_history_note: "The officer position tables could not be read.",
     });
   }
@@ -55,5 +56,5 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     title: title.get(o.position_type_id) ?? null,
   }));
 
-  return json({ member, contact, status, patch_history, officer_history });
+  return json({ member, contact, status, patch_history, officer_history, position_types: types ?? [] });
 };
