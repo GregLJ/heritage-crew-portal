@@ -482,10 +482,12 @@ function eligibilityMessage(data) {
     { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   const lines = [`Eligibility report - ${date}`, "", "ELIGIBLE NOW"];
-  for (const next of LADDER.slice(1)) { // nobody moves up to the lowest status
-    lines.push("", `Next: ${next}`, ...orNone(data.members
-      .filter((m) => m.eligible_now && m.next_status === next)
-      .map((m) => line(m, `${shown(m.status)} since ${m.status_date}`))));
+  const now = data.members.filter((m) => m.eligible_now);
+  if (now.length === 0) lines.push("- none");
+  for (const next of LADDER) {
+    const group = now.filter((m) => m.next_status === next);
+    if (group.length === 0) continue;
+    lines.push("", `Next: ${next}`, ...group.map((m) => line(m, `${shown(m.status)} since ${m.status_date}`)));
   }
   lines.push("", "UPCOMING - NEXT 30 DAYS", ...orNone(data.members
     .filter((m) => m.days_until >= 1 && m.days_until <= 30)
