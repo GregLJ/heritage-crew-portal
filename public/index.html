@@ -50,6 +50,8 @@
  .card input:not([type="checkbox"]), .card select { width: 100%; min-width: 0; }
  .card textarea { width: 100%; font: inherit; padding: .4rem .5rem; border: 1px solid #bbb; border-radius: 4px; }
  .card h5 { font-size: .9rem; margin: .75rem 0 .35rem; }
+ #notes-list li { white-space: pre-wrap; }
+ #notes-list:not(:empty) { margin-bottom: .6rem; }
  #detail-summary dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .15rem .5rem; margin: 0; }
  #detail-summary dt { color: #666; }
  #detail-summary dd { margin: 0; white-space: pre-wrap; }
@@ -214,11 +216,13 @@
                     <label>Model <input id="f-vehicle-model" maxlength="50"></label>
                     <label>Plate <input id="f-vehicle-plate_number" maxlength="20"></label>
                   </div>
-                  <h5>Notes</h5>
-                  <label>Notes <textarea id="f-note-note_text" rows="3"></textarea></label>
-                  <p id="notes-several" class="hidden">This member has several notes. They are shown above and can't be edited here.</p>
                   <button id="detail-save" type="submit">Save changes</button>
                   <span id="save-msg" role="status"></span>
+                  <h5>Notes</h5>
+                  <ul id="notes-list"></ul>
+                  <label>New note <textarea id="f-note-note_text" rows="3"></textarea></label>
+                  <button id="note-add" type="button">Add note</button>
+                  <span id="note-msg" role="status"></span>
                 </div>
               </form>
               <form id="other" class="card">
@@ -362,6 +366,7 @@ async function renderAdmin(token, isAdmin) {
 
 // The edit form and the summary, in the same order: [group, [table, column, label]...].
 // "member" is the members row; the others are rows in their own tables.
+// Notes come after these. They are append-only, so they are not fields of the form.
 const EDIT_GROUPS = [
   ["Name", ["member", "first_name", "First name"], ["member", "last_name", "Last name"],
     ["member", "roadname", "Roadname"]],
@@ -372,11 +377,10 @@ const EDIT_GROUPS = [
     ["emergency", "relationship", "Relationship"]],
   ["Vehicle", ["vehicle", "year", "Year"], ["vehicle", "make", "Make"], ["vehicle", "model", "Model"],
     ["vehicle", "plate_number", "Plate"]],
-  ["Notes", ["note", "note_text", "Notes"]],
 ];
 const EDIT_FIELDS = EDIT_GROUPS.flatMap(([, ...fields]) => fields);
 const OTHER_FIELDS = ["date_of_birth", "date_joined", "dues_exempt", "dues_exemption_reason"];
-const GROUP_LABEL = { phone: "phone", address: "address", emergency: "emergency contact", vehicle: "vehicle", note: "notes" };
+const GROUP_LABEL = { phone: "phone", address: "address", emergency: "emergency contact", vehicle: "vehicle" };
 const editInput = ([table, column]) => $(table === "member" ? `f-${column}` : `f-${table}-${column}`);
 const ADD_FIELDS = ["first_name", "last_name", "roadname", "date_joined", "email",
   "date_of_birth", "phone", "notes"];
@@ -391,8 +395,7 @@ const ERROR_TEXT = {
 const statusLabel = (name) => name === "Friend of" ? "Friend of the Club — no patch yet" : name ?? "Unknown";
 
 // Today on this computer's calendar, as YYYY-MM-DD.
-function today() {
-  const d = new Date();
+function today(d = new Date()) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 }
 
@@ -413,9 +416,9 @@ function hideRoster() {
   $("detail").classList.add("hidden");
   $("advance").classList.add("hidden");
   $("return").classList.add("hidden");
-  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to", "detail-summary"]) $(id).replaceChildren();
-  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "save-msg", "other-msg", "add-msg", "advance-msg"]) $(id).textContent = "";
-  for (const id of ["advance-date", "advance-note", "advance-type", "return-date", "return-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
+  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to", "detail-summary", "notes-list"]) $(id).replaceChildren();
+  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "save-msg", "note-msg", "other-msg", "add-msg", "advance-msg"]) $(id).textContent = "";
+  for (const id of ["advance-date", "advance-note", "advance-type", "return-date", "return-note", "f-note-note_text", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
   for (const field of EDIT_FIELDS) editInput(field).value = "";
   for (const name of OTHER_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
 }
@@ -637,17 +640,21 @@ function selectMember(id) {
 
 // What is stored now, as text. Empty is "".
 function storedValue([table, column]) {
-  const row = table === "member" ? detail
-    : table === "note" ? (contact.notes.length === 1 ? contact.notes[0] : null)
-    : contact.groups[table];
+  const row = table === "member" ? detail : contact.groups[table];
   return String(row?.[column] ?? "").replace(/\r\n/g, "\n").trim();
 }
 
 function fillEditForm() {
   for (const field of EDIT_FIELDS) editInput(field).value = storedValue(field);
-  const several = contact.notes.length > 1;
-  $("f-note-note_text").disabled = several;
-  $("notes-several").classList.toggle("hidden", !several);
+}
+
+// The day a note was written, by this computer's clock.
+function noteDate(note) {
+  return note.created_at ? today(new Date(note.created_at)) : "No date";
+}
+
+function fillNotes() {
+  fillHistory("notes-list", contact.notes.map((n) => `${noteDate(n)} — ${n.note_text}`));
 }
 
 function fillOtherForm() {
@@ -662,10 +669,10 @@ function fillSummary() {
   $("detail-name").textContent =
     `${detail.last_name}, ${detail.first_name}${detail.is_active ? "" : " (inactive)"}`;
   $("detail-archive").textContent = detail.is_active ? "Archive" : "Restore";
-  $("detail-summary").replaceChildren(...EDIT_GROUPS.flatMap(([title, ...fields]) => {
-    const lines = title === "Notes"
-      ? contact.notes.map((n) => ["Notes", n.note_text])
-      : fields.map((field) => [field[2], storedValue(field)]).filter(([, value]) => value);
+  const groups = EDIT_GROUPS.map(([title, ...fields]) =>
+    [title, fields.map((field) => [field[2], storedValue(field)]).filter(([, value]) => value)]);
+  groups.push(["Notes", contact.notes.map((n) => [noteDate(n), n.note_text])]);
+  $("detail-summary").replaceChildren(...groups.flatMap(([title, lines]) => {
     if (lines.length === 0) return [];
     const heading = document.createElement("h5");
     heading.textContent = title;
@@ -690,7 +697,7 @@ function fillHistory(list, lines) {
 }
 
 async function loadDetail(id) {
-  for (const id of ["detail-msg", "save-msg", "other-msg", "advance-msg"]) $(id).textContent = "";
+  for (const id of ["detail-msg", "save-msg", "note-msg", "other-msg", "advance-msg"]) $(id).textContent = "";
   let data;
   try {
     data = await rosterApi(`/api/admin/member?id=${encodeURIComponent(id)}`);
@@ -708,6 +715,8 @@ async function loadDetail(id) {
   contact = data.contact;
   fillSummary();
   fillEditForm();
+  fillNotes();
+  $("f-note-note_text").value = "";
   fillOtherForm();
   const note = (text) => text ? ` — ${text}` : "";
   fillHistory("patch-history", data.patch_history.map((p) =>
@@ -787,7 +796,7 @@ $("detail").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!detail) return;
   const typed = (field) => editInput(field).value.trim();
-  const changed = EDIT_FIELDS.filter((field) => !editInput(field).disabled && typed(field) !== storedValue(field));
+  const changed = EDIT_FIELDS.filter((field) => typed(field) !== storedValue(field));
   if (changed.length === 0) {
     $("save-msg").textContent = "No changes to save.";
     return;
@@ -810,8 +819,31 @@ $("detail").addEventListener("submit", async (e) => {
     if (values.every(([, value]) => value === null)) removed.push(GROUP_LABEL[table]);
   }
   if (removed.length > 0
-    && !confirm(`Remove ${detail.first_name} ${detail.last_name}'s ${removed.join(", ")}? This can't be undone.`)) return;
+    && !confirm(`Delete the saved ${removed.join(" and ")} for ${detail.first_name} ${detail.last_name}? This cannot be undone.`)) return;
   if (await writeDetail(body, "Saved.", "save-msg")) fillEditForm();
+});
+
+$("note-add").addEventListener("click", async () => {
+  if (!detail) return;
+  const note = $("f-note-note_text").value.trim();
+  if (!note) {
+    $("note-msg").textContent = "Type a note first.";
+    return;
+  }
+  $("note-msg").textContent = "";
+  let data;
+  try {
+    data = await rosterApi("/api/admin/member-write", { action: "add_note", memberId: detail.id, note });
+  } catch (e) {
+    $("note-msg").textContent = `Not added: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  contact.notes.unshift(data.note);
+  fillSummary();
+  fillNotes();
+  $("f-note-note_text").value = "";
+  $("note-msg").textContent = "Note added.";
 });
 
 $("other").addEventListener("submit", async (e) => {

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // Member details kept in their own tables. The admin edit form shows one row of each:
 // the primary one, or the oldest if none is marked primary.
 // Only the columns listed here are read or written.
+// Notes are separate: they are append-only, so there is only readContact and addNote.
 type Rule = { label: string; max?: number; required?: true; year?: true };
 type Group = { table: string; label: string; columns: Record<string, Rule> };
 
@@ -38,16 +39,13 @@ export const GROUPS = {
       plate_number: { label: "plate", max: 20 },
     },
   },
-  note: {
-    table: "member_notes", label: "notes",
-    columns: { note_text: { label: "notes", required: true } },
-  },
 } satisfies Record<string, Group>;
 
 export type GroupName = keyof typeof GROUPS;
 type Row = { id: string } & Record<string, unknown>;
 type Values = Record<string, string | number | null>;
-export type Contact = { groups: Record<Exclude<GroupName, "note">, Row | null>; notes: Row[] };
+export type Note = { id: string; note_text: string; created_at: string | null };
+export type Contact = { groups: Record<GroupName, Row | null>; notes: Note[] };
 
 const groupOf = (name: GroupName): Group => GROUPS[name];
 const isEmpty = (values: Values) => Object.values(values).every((v) => v === null);
@@ -61,8 +59,9 @@ export async function readContact(db: SupabaseClient, memberId: string): Promise
   const [phone, address, emergency, vehicle, notes] = await Promise.all([
     primary("phone"), primary("address"), primary("emergency"), primary("vehicle"),
     // Only notes marked not confidential: an unmarked one is treated as confidential.
-    db.from(GROUPS.note.table).select(columns("note"))
-      .eq("member_id", memberId).eq("is_confidential", false).order("created_at").order("id"),
+    db.from("member_notes").select("id, note_text, created_at")
+      .eq("member_id", memberId).eq("is_confidential", false)
+      .order("created_at", { ascending: false, nullsFirst: false }).order("id"),
   ]);
   if (phone.error || address.error || emergency.error || vehicle.error || notes.error) return null;
   const rows = (data: unknown) => (data ?? []) as Row[];
@@ -73,8 +72,15 @@ export async function readContact(db: SupabaseClient, memberId: string): Promise
       emergency: rows(emergency.data)[0] ?? null,
       vehicle: rows(vehicle.data)[0] ?? null,
     },
-    notes: rows(notes.data),
+    notes: notes.data as Note[],
   };
+}
+
+/** Adds one ordinary (not confidential) note. Existing notes are never updated or deleted. */
+export async function addNote(db: SupabaseClient, memberId: string, text: string, createdBy: string | null) {
+  return db.from("member_notes")
+    .insert({ member_id: memberId, note_text: text, is_confidential: false, created_by: createdBy })
+    .select("id, note_text, created_at").single();
 }
 
 /** Checks the "groups" part of an update. Returns the clean values, or what is wrong. */
@@ -116,7 +122,7 @@ export function parseGroups(input: unknown): Map<GroupName, Values> | string {
 /** Updates, adds or (when every value is empty) removes one row. Returns the database error, if any. */
 export async function saveGroup(
   db: SupabaseClient, memberId: string, name: GroupName, values: Values,
-  rowId: string | null, savedBy: string | null,
+  rowId: string | null,
 ): Promise<{ code?: string } | null> {
   const { table } = GROUPS[name];
   if (isEmpty(values)) {
@@ -128,6 +134,5 @@ export async function saveGroup(
       .eq("id", rowId).eq("member_id", memberId).select("id");
     return error ?? (data.length ? null : {}); // no row: someone else just removed it
   }
-  const extra = name === "note" ? { is_confidential: false, created_by: savedBy } : { is_primary: true };
-  return (await db.from(table).insert({ ...values, ...extra, member_id: memberId })).error;
+  return (await db.from(table).insert({ ...values, is_primary: true, member_id: memberId })).error;
 }

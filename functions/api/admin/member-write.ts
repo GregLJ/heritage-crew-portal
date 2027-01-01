@@ -1,7 +1,7 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
-import { GROUPS, parseGroups, readContact, saveGroup } from "../../_shared/member-contact.ts";
+import { GROUPS, addNote, parseGroups, readContact, saveGroup } from "../../_shared/member-contact.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,8 +42,9 @@ function problem(fields: Record<string, unknown>): string | null {
 
 // POST /api/admin/member-write
 //   { action: "update", memberId, fields?, groups? } | { action: "archive" | "restore", memberId }
-// fields are members columns. groups are phone, address, emergency, vehicle and note: each is
-// sent whole, and one with every value null is removed.
+//   | { action: "add_note", memberId, note }
+// fields are members columns. groups are phone, address, emergency and vehicle: each is
+// sent whole, and one with every value null is removed. Notes can only be added.
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const db = serviceDb(env);
   const caller = await resolveTier(db, await callerUserId(request, db));
@@ -51,10 +52,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   let body: unknown;
   try { body = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
-  const { action, memberId, fields, groups } =
-    (body ?? {}) as { action?: unknown; memberId?: unknown; fields?: unknown; groups?: unknown };
+  const { action, memberId, fields, groups, note } = (body ?? {}) as
+    { action?: unknown; memberId?: unknown; fields?: unknown; groups?: unknown; note?: unknown };
   if (typeof memberId !== "string" || !UUID.test(memberId)) {
     return json({ error: "memberId must be a uuid" }, 400);
+  }
+
+  if (action === "add_note") {
+    if (typeof note !== "string" || note.trim() === "") return json({ error: "note is required" }, 400);
+    const { data, error } = await addNote(db, memberId, note.trim(), caller.memberId);
+    if (error?.code === "23503") return json({ error: "not found" }, 404); // no such member
+    if (error) return json({ error: "the note could not be added" }, 500);
+    return json({ ok: true, note: data });
   }
 
   let changes: Record<string, unknown> | null = null;
@@ -81,9 +90,6 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // Everything is checked before the first write, because the writes are not one transaction.
   const before = groupChanges.size ? await readContact(db, memberId) : null;
   if (groupChanges.size && !before) return json({ error: "contact details lookup failed; nothing was changed" }, 500);
-  if (groupChanges.has("note") && before && before.notes.length > 1) {
-    return json({ error: "this member has several notes, which can't be edited here" }, 409);
-  }
 
   const { data: member, error } = await (changes
     ? db.from("members").update(changes).eq("id", memberId).select("*").maybeSingle()
@@ -99,8 +105,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const saved = changes ? ["name and email"] : [];
   for (const [name, values] of groupChanges) {
-    const row = name === "note" ? before.notes[0] : before.groups[name];
-    const failed = await saveGroup(db, memberId, name, values, row?.id ?? null, caller.memberId);
+    const failed = await saveGroup(db, memberId, name, values, before.groups[name]?.id ?? null);
     if (failed) {
       const why = /^2[23]/.test(failed.code ?? "") ? "one of the values is not valid" : "the update failed";
       return json({
