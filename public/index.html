@@ -113,6 +113,20 @@ $("signin").addEventListener("submit", async (e) => {
 
 $("signout").addEventListener("click", async () => { await supabase.auth.signOut(); await show(); });
 
+// A failed OAuth redirect comes back with the reason in the hash and/or the query. Prefer the hash.
+const here = new URL(window.location.href);
+const hash = new URLSearchParams(here.hash.slice(1));
+const failed = [hash, here.searchParams].find((p) => p.get("error") || p.get("error_description"));
+if (failed) {
+  $("err").textContent = `Google sign-in failed: ${failed.get("error_description") || failed.get("error")}`;
+  for (const key of ["error", "error_code", "error_description"]) {
+    hash.delete(key);
+    here.searchParams.delete(key);
+  }
+  here.hash = hash.toString();
+  history.replaceState(null, "", here);
+}
+
 supabase.auth.onAuthStateChange(() => { show(); });
 await show();
 </script>
