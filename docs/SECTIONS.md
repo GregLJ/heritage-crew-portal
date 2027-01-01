@@ -1,0 +1,10 @@
+# Section Register
+
+| ID  | Title                          | Status | Artifact                                    |
+|-----|--------------------------------|--------|---------------------------------------------|
+| S00 | Tooling & Project Restore      | done   | —                                           |
+| S01 | Baseline Dump                  | done   | heritage-backups/ (local, not in repo)      |
+| S02 | Auth Link Migration (0001)     | done   | charter-kit/migrations/0001_auth_link.sql   |
+| S04 | Claude Code + Supabase MCP     | done   | .mcp.json (read-only, project-scoped)       |
+| S05 | Repository Setup               | done   | .gitignore, CLAUDE.md, docs/SECTIONS.md     |
+| S03 | resolveTier() authorization    | next   | pending — see S03 decisions                 |
