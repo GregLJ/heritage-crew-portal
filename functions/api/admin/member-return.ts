@@ -4,14 +4,6 @@ import { resolveTier, can } from "../../_shared/tier.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Medical and Tenured come back as Full Patch and keep their tenure.
-// Normal starts over as a Prospect.
-const RETURNS_AS = new Map([
-  ["Medical", "Full Patch"],
-  ["Tenured", "Full Patch"],
-  ["Normal", "Prospect"],
-]);
-
 function isDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const d = new Date(`${value}T00:00:00Z`);
@@ -19,6 +11,7 @@ function isDate(value: unknown): value is string {
 }
 
 // POST /api/admin/member-return — records a decision the members already made.
+// There is one way back: Full Patch, with every earlier date left as it was.
 // Only ever called by an admin pressing the button (CLAUDE.md rule 1).
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const db = serviceDb(env);
@@ -27,11 +20,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   let raw: unknown;
   try { raw = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
-  const { memberId, returnDate, returnType, note } = (raw ?? {}) as Record<string, unknown>;
+  const { memberId, returnDate, note } = (raw ?? {}) as Record<string, unknown>;
   if (typeof memberId !== "string" || !UUID.test(memberId)) return json({ error: "memberId must be a uuid" }, 400);
   if (!isDate(returnDate)) return json({ error: "returnDate must be a date (YYYY-MM-DD)" }, 400);
-  const targetName = typeof returnType === "string" ? RETURNS_AS.get(returnType) : undefined;
-  if (!targetName) return json({ error: "returnType must be Medical, Tenured or Normal" }, 400);
   if (note !== undefined && note !== null && typeof note !== "string") return json({ error: "note must be text" }, 400);
 
   const { data: statuses, error: e1 } = await db.from("patch_status").select("id, name");
@@ -43,15 +34,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const current = statuses.find((s) => s.id === member.current_patch_status_id);
   if (current?.name !== "Retired") return json({ error: "not_retired" }, 409);
-  if (member.retirement_type && member.retirement_type !== returnType) {
-    return json({
-      error: "retirement_type_mismatch",
-      retirementType: member.retirement_type,
-      message: `this member's retirement is recorded as ${member.retirement_type}`,
-    }, 409);
-  }
-  const target = statuses.find((s) => s.name === targetName);
-  if (!target) return json({ error: `the "${targetName}" status is missing from patch_status` }, 500);
+  const target = statuses.find((s) => s.name === "Full Patch");
+  if (!target) return json({ error: 'the "Full Patch" status is missing from patch_status' }, 500);
 
   // Open history rows are closed on returnDate, so none may start after it.
   // Checked before anything is written, because the writes are not one transaction.
@@ -64,19 +48,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   // a. The member row, only if they are still retired.
-  const changes: Record<string, unknown> = {
-    current_patch_status_id: target.id,
-    retired_date: null,
-    came_out_of_retirement_date: returnDate,
-  };
-  if (targetName === "Prospect") {
-    changes.prospect_date = returnDate;
-    changes.full_patch_date = null;
-    changes.supporter_date = null;
-    changes.hangaround_date = null;
-  }
   const { data: updated, error: e4 } = await db
-    .from("members").update(changes)
+    .from("members")
+    .update({
+      current_patch_status_id: target.id,
+      retired_date: null,
+      came_out_of_retirement_date: returnDate,
+    })
     .eq("id", memberId).eq("current_patch_status_id", current.id)
     .select("*").maybeSingle();
   if (e4) return json({ error: "status update failed; nothing was changed" }, 500);
@@ -94,7 +72,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     patch_status_id: target.id,
     effective_date: returnDate,
     end_date: null,
-    notes: note?.trim() || `Returned from retirement (${returnType})`,
+    notes: note?.trim() || "Returned from retirement",
   });
   if (e6) return json({ error: "the status was changed, but the new history entry was not added" }, 500);
 

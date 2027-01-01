@@ -24,10 +24,8 @@ const MIN_DAYS: Record<string, number> = {
   "Prospect>Full Patch": 300,
   "Full Patch>Retired": 3650,
 };
-// Prospect > Full Patch for someone who came back from retirement as a Prospect.
-const RETURNING_PROSPECT_DAYS = 180;
 
-const RETIREMENT_TYPES = ["Medical", "Tenured", "Normal"];
+const RETIREMENT_TYPES = ["Tenured", "Medical"];
 
 function isDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -59,7 +57,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ error: "acknowledge must be true or false" }, 400);
   }
   if (toStatus === "Retired" && !RETIREMENT_TYPES.includes(retirementType as string)) {
-    return json({ error: "retirement type required" }, 400);
+    return json({ error: "retirementType must be Tenured or Medical" }, 400);
   }
 
   const { data: statuses, error: e1 } = await db.from("patch_status").select("id, name");
@@ -91,10 +89,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ error: "effective date is before the current status date" }, 400);
   }
 
-  const returningProspect = current.name === "Prospect"
-    && member.came_out_of_retirement_date !== null
-    && member.prospect_date === member.came_out_of_retirement_date;
-  const minDays = returningProspect ? RETURNING_PROSPECT_DAYS : MIN_DAYS[`${current.name}>${target.name}`];
+  const minDays = MIN_DAYS[`${current.name}>${target.name}`];
   if (since && minDays !== undefined && acknowledge !== true) {
     const eligibleOn = addDays(since, minDays);
     if (effectiveDate < eligibleOn) return json({ error: "not_eligible_yet", eligibleOn }, 409);

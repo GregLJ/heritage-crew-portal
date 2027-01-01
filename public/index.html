@@ -106,9 +106,8 @@
           <p id="advance-type-row" class="hidden"><label>Retirement type
             <select id="advance-type">
               <option value="">Choose a type</option>
-              <option>Medical</option>
               <option>Tenured</option>
-              <option>Normal</option>
+              <option>Medical</option>
             </select></label></p>
           <label>Effective date <input id="advance-date" type="date" required></label><br>
           <label>Note <input id="advance-note"></label><br>
@@ -116,16 +115,10 @@
         </form>
         <form id="return" class="hidden">
           <h4>Return from retirement</h4>
-          <label>Return as
-            <select id="return-type" required>
-              <option value="">Choose a type</option>
-              <option value="Medical">Medical — Full Patch, tenure retained</option>
-              <option value="Tenured">Tenured — Full Patch, tenure retained</option>
-              <option value="Normal">Normal — Prospect, starts over (6 months)</option>
-            </select></label><br>
+          <p>Tenure and patch history are retained. Dues resume.</p>
           <label>Return date <input id="return-date" type="date" required></label><br>
           <label>Note <input id="return-note"></label><br>
-          <button id="return-go" type="submit">Return</button>
+          <button id="return-go" type="submit">Return to Full Patch</button>
         </form>
         <p id="advance-msg" role="status"></p>
       </fieldset>
@@ -235,7 +228,7 @@ function hideRoster() {
   $("return").classList.add("hidden");
   for (const id of ["roster-body", "patch-history", "officer-history", "advance-to"]) $(id).replaceChildren();
   for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "add-msg", "advance-msg"]) $(id).textContent = "";
-  for (const id of ["advance-date", "advance-note", "advance-type", "return-type", "return-date", "return-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
+  for (const id of ["advance-date", "advance-note", "advance-type", "return-date", "return-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
   for (const name of DETAIL_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
 }
 
@@ -259,7 +252,7 @@ async function rosterApi(path, body) {
     const data = await res.json().catch(() => null);
     if (run !== rosterRun) return null;
     if (!res.ok || !data) {
-      const error = new Error(ERROR_TEXT[data?.error] ?? data?.message ?? data?.error ?? `the server returned ${res.status}`);
+      const error = new Error(ERROR_TEXT[data?.error] ?? data?.error ?? `the server returned ${res.status}`);
       error.body = data;
       throw error;
     }
@@ -366,8 +359,6 @@ async function loadDetail(id) {
   showRetirementType();
   $("advance").classList.toggle("hidden", next.length === 0);
 
-  const type = data.member.retirement_type;
-  $("return-type").value = ["Medical", "Tenured", "Normal"].includes(type) ? type : "";
   $("return-date").value = today();
   $("return-note").value = "";
   $("return").classList.toggle("hidden", data.status !== "Retired");
@@ -496,14 +487,9 @@ $("return").addEventListener("submit", async (e) => {
   $("advance-msg").textContent = "";
   const body = {
     memberId: detail.id,
-    returnType: $("return-type").value,
     returnDate: $("return-date").value,
     note: $("return-note").value.trim() || null,
   };
-  if (!body.returnType) {
-    $("advance-msg").textContent = "Choose how they return first.";
-    return;
-  }
   let data;
   try {
     data = await rosterApi("/api/admin/member-return", body);

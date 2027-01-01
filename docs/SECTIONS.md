@@ -16,4 +16,4 @@
 | S11 | Google-only sign-in            | done   | public/index.html (password form removed)   |
 | S12 | Admin roster (list, detail, edit, archive) | done | functions/api/admin/roster.ts, functions/api/admin/member.ts, functions/api/admin/member-write.ts, charter-kit/migrations/0002_is_test.sql, public/index.html |
 | S13 | Admin create member + advance status | done | functions/api/admin/member-create.ts, functions/api/admin/status-advance.ts, charter-kit/migrations/0003_remove_stray_friend_status.sql, charter-kit/migrations/0004_eligibility_friend_of.sql (not applied), public/index.html |
-| S14 | Member return from retirement  | done   | functions/api/admin/member-return.ts, functions/api/admin/status-advance.ts, public/index.html |
+| S14 | Member return from retirement (single path: Full Patch, tenure retained) | done | functions/api/admin/member-return.ts, functions/api/admin/status-advance.ts, public/index.html |
