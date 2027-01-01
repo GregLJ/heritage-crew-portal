@@ -31,6 +31,11 @@
  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #e2e2e2; }
  th { background: #e9e9e9; }
  .scroll { overflow-x: auto; border: 1px solid #d5d5d5; }
+ .scroll table { font-size: .875rem; }
+ .scroll th, .scroll td { padding: .3rem .35rem; }
+ /* The View button stays in reach when the table is wider than its column. */
+ .scroll td:last-child { position: sticky; right: 0; background: #fff; }
+ #roster-body td:nth-child(5) { white-space: nowrap; } /* Eligible */
  #roster fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
  #pending-table { border: 1px solid #d5d5d5; }
 
@@ -139,7 +144,7 @@
               <p id="roster-msg" role="status"></p>
               <div class="scroll">
                 <table>
-                  <thead><tr><th>Name</th><th>Roadname</th><th>Title</th><th>Status</th><th>Active</th><th>Test</th><th></th></tr></thead>
+                  <thead><tr><th>Name</th><th>Roadname</th><th>Title</th><th>Status</th><th>Eligible</th><th>Active</th><th>Test</th><th></th></tr></thead>
                   <tbody id="roster-body"></tbody>
                 </table>
               </div>
@@ -314,6 +319,9 @@ function today() {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 }
 
+// "-" when there is no next status, or the date they reached this one is missing.
+const eligibleLabel = (date) => !date ? "-" : date <= today() ? "Yes" : date;
+
 let detail = null;    // the member row in the detail form
 let rosterRun = 0;    // goes up when the roster is hidden, so late responses are dropped
 let rosterBusy = 0;   // requests in flight
@@ -392,7 +400,7 @@ async function loadRoster() {
     view.ariaLabel = `View ${m.first_name} ${m.last_name}`;
     view.addEventListener("click", () => selectMember(m.id));
     return tableRow([`${m.last_name}, ${m.first_name}`, m.roadname ?? "", m.title ?? "", statusLabel(m.status),
-      m.is_active ? "Yes" : "No", m.is_test ? "Yes" : "No", view]);
+      eligibleLabel(m.eligible_on), m.is_active ? "Yes" : "No", m.is_test ? "Yes" : "No", view]);
   }));
   $("roster-msg").textContent = data.members.length ? "" : "No members to show.";
 }

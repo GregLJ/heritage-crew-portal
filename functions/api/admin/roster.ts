@@ -1,6 +1,7 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
+import { eligibleOn } from "../../_shared/eligibility.ts";
 
 // The date a member reached each status. Friends of the club have no status date.
 const TENURE_COLUMN = {
@@ -74,11 +75,17 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const dates = { date_joined, supporter_date, hangaround_date, prospect_date, full_patch_date, retired_date };
     const status = statusById.get(m.current_patch_status_id);
     const column = TENURE_COLUMN[status?.name as keyof typeof TENURE_COLUMN];
+    const since = (column ? dates[column] : null) as string | null;
     return {
       position: officerOrder.get(m.id) ?? null,
       rank: (status?.rank_order ?? null) as number | null,
-      since: (column ? dates[column] : null) as string | null,
-      member: { ...shown, status: status?.name ?? null, title: titles.get(m.id)?.join(", ") ?? null },
+      since,
+      member: {
+        ...shown,
+        status: status?.name ?? null,
+        title: titles.get(m.id)?.join(", ") ?? null,
+        eligible_on: eligibleOn(status?.name ?? null, since), // for display only
+      },
     };
   });
   // The query already put them in name order, and sort() keeps that order for ties.

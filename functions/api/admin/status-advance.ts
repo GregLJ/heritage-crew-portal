@@ -1,6 +1,7 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
+import { eligibleOn } from "../../_shared/eligibility.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -17,26 +18,12 @@ const DATE_COLUMN: Record<string, string | null> = {
   "Retired": "retired_date",
 };
 
-// Minimum days at the current status. Friend of > Supporter has none.
-const MIN_DAYS: Record<string, number> = {
-  "Supporter>Hangaround": 30,
-  "Hangaround>Prospect": 30,
-  "Prospect>Full Patch": 300,
-  "Full Patch>Retired": 3650,
-};
-
 const RETIREMENT_TYPES = ["Tenured", "Medical"];
 
 function isDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const d = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }
 
 // POST /api/admin/status-advance — records a decision the members already made.
@@ -89,10 +76,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ error: "effective date is before the current status date" }, 400);
   }
 
-  const minDays = MIN_DAYS[`${current.name}>${target.name}`];
-  if (since && minDays !== undefined && acknowledge !== true) {
-    const eligibleOn = addDays(since, minDays);
-    if (effectiveDate < eligibleOn) return json({ error: "not_eligible_yet", eligibleOn }, 409);
+  const earliest = eligibleOn(current.name, since);
+  if (earliest && effectiveDate < earliest && acknowledge !== true) {
+    return json({ error: "not_eligible_yet", eligibleOn: earliest }, 409);
   }
 
   // a. The member row, only if the status is still the one checked above.
