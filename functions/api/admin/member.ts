@@ -32,6 +32,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     status: statusName.get(p.patch_status_id) ?? null,
   }));
 
+  const status = statusName.get(member.current_patch_status_id) ?? null;
+
   // officer_positions.member_id is the office holder. The table's other link to
   // members, vote_override_recorded_by, is whoever recorded a vote override.
   const { data: offices, error: e4 } = await db
@@ -39,7 +41,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const { data: types, error: e5 } = await db.from("officer_position_types").select("id, title");
   if (e4 || e5) {
     return json({
-      member, patch_history, officer_history: null,
+      member, status, patch_history, officer_history: null,
       officer_history_note: "The officer position tables could not be read.",
     });
   }
@@ -49,5 +51,5 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     title: title.get(o.position_type_id) ?? null,
   }));
 
-  return json({ member, patch_history, officer_history });
+  return json({ member, status, patch_history, officer_history });
 };

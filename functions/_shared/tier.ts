@@ -92,6 +92,7 @@ function buildCaller(
   else if (!m.is_active) tier = "locked";
   else if (statusName === "Full Patch") tier = "full_patch";
   else if (statusName === "Prospect" || statusName === "Hangaround") tier = "member";
+  else if (statusName === "Friend of") tier = "locked";
   else tier = "locked"; // Supporter, Friend of, or unknown status
 
   const caps = new Set<Capability>(TIER_CAPS[tier]);

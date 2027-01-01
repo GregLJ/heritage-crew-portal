@@ -60,6 +60,20 @@
           <label><input id="roster-inactive" type="checkbox"> Include inactive</label>
           <label><input id="roster-test" type="checkbox"> Include test rows</label>
         </p>
+        <form id="add">
+          <h3>Add member</h3>
+          <p>New members start as "Friend of the Club".</p>
+          <label>First name <input id="a-first_name" maxlength="100" required></label><br>
+          <label>Last name <input id="a-last_name" maxlength="100" required></label><br>
+          <label>Roadname <input id="a-roadname" maxlength="100"></label><br>
+          <label>Date joined (blank = today) <input id="a-date_joined" type="date"></label><br>
+          <label>Email <input id="a-email" type="email"></label><br>
+          <label>Date of birth <input id="a-date_of_birth" type="date"></label><br>
+          <label>Phone <input id="a-phone" type="tel"></label><br>
+          <label>Notes <input id="a-notes"></label><br>
+          <button id="add-create" type="submit">Create</button>
+        </form>
+        <p id="add-msg" role="status"></p>
         <p id="roster-msg" role="status"></p>
         <div class="scroll">
           <table>
@@ -70,6 +84,7 @@
         <p id="detail-msg" role="status"></p>
         <form id="detail" class="hidden">
           <h3 id="detail-name"></h3>
+          <p>Status: <span id="detail-status"></span></p>
           <label>First name <input id="f-first_name" maxlength="100" required></label><br>
           <label>Last name <input id="f-last_name" maxlength="100" required></label><br>
           <label>Roadname <input id="f-roadname" maxlength="100"></label><br>
@@ -85,6 +100,14 @@
           <h4>Officer history</h4>
           <ul id="officer-history"></ul>
         </form>
+        <form id="advance" class="hidden">
+          <h4>Advance status</h4>
+          <label>New status <select id="advance-to"></select></label><br>
+          <label>Effective date <input id="advance-date" type="date" required></label><br>
+          <label>Note <input id="advance-note"></label><br>
+          <button id="advance-go" type="submit">Advance</button>
+        </form>
+        <p id="advance-msg" role="status"></p>
       </fieldset>
     </div>
   </div>
@@ -161,6 +184,22 @@ async function renderAdmin(token, isAdmin) {
 
 const DETAIL_FIELDS = ["first_name", "last_name", "roadname", "email", "date_of_birth",
   "date_joined", "dues_exempt", "dues_exemption_reason"];
+const ADD_FIELDS = ["first_name", "last_name", "roadname", "date_joined", "email",
+  "date_of_birth", "phone", "notes"];
+// Lowest to highest. The server has its own copy and has the final say.
+const LADDER = ["Friend of", "Supporter", "Hangaround", "Prospect", "Full Patch", "Retired"];
+const ERROR_TEXT = {
+  duplicate_email: "that email is already used by another member",
+  must_advance_forward: "the new status must be above the current one",
+};
+const statusLabel = (name) => name === "Friend of" ? "Friend of the Club — no patch yet" : name ?? "Unknown";
+
+// Today on this computer's calendar, as YYYY-MM-DD.
+function today() {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+
 let detail = null;    // the member row in the detail form
 let rosterRun = 0;    // goes up when the roster is hidden, so late responses are dropped
 let rosterBusy = 0;   // requests in flight
@@ -170,8 +209,10 @@ function hideRoster() {
   detail = null;
   $("roster").classList.add("hidden");
   $("detail").classList.add("hidden");
-  for (const id of ["roster-body", "patch-history", "officer-history"]) $(id).replaceChildren();
-  for (const id of ["roster-msg", "detail-msg", "detail-name"]) $(id).textContent = "";
+  $("advance").classList.add("hidden");
+  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to"]) $(id).replaceChildren();
+  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "add-msg", "advance-msg"]) $(id).textContent = "";
+  for (const id of ["advance-date", "advance-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
   for (const name of DETAIL_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
 }
 
@@ -194,7 +235,11 @@ async function rosterApi(path, body) {
     }
     const data = await res.json().catch(() => null);
     if (run !== rosterRun) return null;
-    if (!res.ok || !data) throw new Error(data?.error ?? `the server returned ${res.status}`);
+    if (!res.ok || !data) {
+      const error = new Error(ERROR_TEXT[data?.error] ?? data?.error ?? `the server returned ${res.status}`);
+      error.body = data;
+      throw error;
+    }
     return data;
   } finally {
     rosterBusy--;
@@ -230,16 +275,18 @@ async function loadRoster() {
     view.type = "button";
     view.textContent = "View";
     view.ariaLabel = `View ${m.first_name} ${m.last_name}`;
-    view.addEventListener("click", () => {
-      const url = new URL(window.location.href);
-      url.searchParams.set("member", m.id);
-      history.replaceState(null, "", url);
-      return loadDetail(m.id);
-    });
-    return tableRow([`${m.last_name}, ${m.first_name}`, m.roadname ?? "", m.status ?? "",
+    view.addEventListener("click", () => selectMember(m.id));
+    return tableRow([`${m.last_name}, ${m.first_name}`, m.roadname ?? "", statusLabel(m.status),
       m.is_active ? "Yes" : "No", m.is_test ? "Yes" : "No", view]);
   }));
   $("roster-msg").textContent = data.members.length ? "" : "No members to show.";
+}
+
+function selectMember(id) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("member", id);
+  history.replaceState(null, "", url);
+  return loadDetail(id);
 }
 
 function fillDetail(member) {
@@ -263,12 +310,14 @@ function fillHistory(list, lines) {
 
 async function loadDetail(id) {
   $("detail-msg").textContent = "";
+  $("advance-msg").textContent = "";
   let data;
   try {
     data = await rosterApi(`/api/admin/member?id=${encodeURIComponent(id)}`);
   } catch (e) {
     detail = null;
     $("detail").classList.add("hidden");
+    $("advance").classList.add("hidden");
     $("detail-msg").textContent = `Couldn't load that member: ${e.message}.`;
     return;
   }
@@ -281,7 +330,15 @@ async function loadDetail(id) {
     ? data.officer_history.map((o) =>
       `${o.start_date} to ${o.end_date ?? "now"}: ${o.title ?? "Unknown position"}${o.is_acting ? " (acting)" : ""}${note(o.notes)}`)
     : [data.officer_history_note]);
+  $("detail-status").textContent = statusLabel(data.status);
   $("detail").classList.remove("hidden");
+
+  const rung = LADDER.indexOf(data.status);
+  const above = rung < 0 ? [] : LADDER.slice(rung + 1);
+  $("advance-to").replaceChildren(...above.map((name) => new Option(name, name)));
+  $("advance-date").value = today();
+  $("advance-note").value = "";
+  $("advance").classList.toggle("hidden", above.length === 0);
 }
 
 async function writeDetail(body, done) {
@@ -328,6 +385,61 @@ $("detail").addEventListener("submit", async (e) => {
     return;
   }
   await writeDetail({ action: "update", fields }, "Saved.");
+});
+
+$("add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("add-msg").textContent = "";
+  const body = {};
+  for (const name of ADD_FIELDS) body[name] = $(`a-${name}`).value.trim() || null;
+  body.date_joined ??= today();
+  let data;
+  try {
+    try {
+      data = await rosterApi("/api/admin/member-create", body);
+    } catch (e) {
+      if (e.body?.error !== "duplicate_name") throw e;
+      if (!confirm(`${e.body.message} Add ${body.first_name} ${body.last_name} anyway?`)) return;
+      data = await rosterApi("/api/admin/member-create", { ...body, confirmDuplicate: true });
+    }
+  } catch (e) {
+    $("add-msg").textContent = `Not added: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  for (const name of ADD_FIELDS) $(`a-${name}`).value = "";
+  $("add-msg").textContent = `Added ${body.first_name} ${body.last_name}.`;
+  await loadRoster();
+  await selectMember(data.member_id);
+});
+
+$("advance").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!detail) return;
+  $("advance-msg").textContent = "";
+  const body = {
+    memberId: detail.id,
+    toStatus: $("advance-to").value,
+    effectiveDate: $("advance-date").value,
+    note: $("advance-note").value.trim() || null,
+  };
+  let data;
+  try {
+    try {
+      data = await rosterApi("/api/admin/status-advance", body);
+    } catch (e) {
+      if (e.body?.error !== "not_eligible_yet") throw e;
+      if (!confirm(`Not yet eligible — eligible on ${e.body.eligibleOn}. Record anyway?`)) return;
+      data = await rosterApi("/api/admin/status-advance", { ...body, acknowledge: true });
+    }
+  } catch (e) {
+    $("advance-msg").textContent = `Not completed: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  await loadRoster();
+  await loadDetail(body.memberId);
+  $("advance-msg").textContent = `Advanced to ${body.toStatus}.`;
 });
 
 $("detail-archive").addEventListener("click", async () => {
