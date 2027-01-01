@@ -8,3 +8,4 @@
 | S04 | Claude Code + Supabase MCP     | done   | .mcp.json (read-only, project-scoped)       |
 | S05 | Repository Setup               | done   | .gitignore, CLAUDE.md, docs/SECTIONS.md     |
 | S03 | resolveTier() authorization    | done   | functions/_shared/tier.ts                   |
+| S06 | Project Scaffold & Typecheck   | done   | package.json, tsconfig.json, wrangler.toml, public/.gitkeep, .dev.vars.example |
