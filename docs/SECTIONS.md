@@ -11,5 +11,5 @@
 | S06 | Project Scaffold & Typecheck   | done   | package.json, tsconfig.json, wrangler.toml, public/.gitkeep, .dev.vars.example |
 | S07 | Live resolveTier() Check      | done   | scripts/check-tier.ts                       |
 | S08 | First Routes & Waiting Room    | done   | functions/api/config.ts, functions/api/me.ts, functions/_shared/db.ts, functions/_shared/http.ts, public/index.html |
-| S09 | Google sign-in                 | done   | public/index.html, functions/api/config.ts  |
+| S09 | Google sign-in                 | done   | public/index.html, functions/api/config.ts — real Google sign-in tested 2027-01-01, returned full_patch for the admin account |
 | S10 | Admin approval view            | done   | functions/api/admin/pending.ts, functions/api/admin/approve.ts, public/index.html |

@@ -106,6 +106,7 @@ async function renderAdmin(token, isAdmin) {
     radio.type = "radio";
     radio.name = "pend";
     radio.value = u.id;
+    radio.dataset.label = u.email ?? u.id;
     radio.ariaLabel = `Select ${u.email ?? u.id}`;
     const row = document.createElement("tr");
     for (const content of [radio, u.email ?? "(no email)", new Date(u.created_at).toLocaleDateString()]) {
@@ -159,13 +160,16 @@ async function show() {
 }
 
 $("approve").addEventListener("click", async () => {
-  const authUserId = document.querySelector('input[name="pend"]:checked')?.value;
+  const login = document.querySelector('input[name="pend"]:checked');
+  const authUserId = login?.value;
   const memberId = $("member-select").value;
   if (!authUserId || !memberId) {
     $("admin-msg").textContent = "Pick a sign-in and a member first.";
     return;
   }
   $("admin-msg").textContent = "";
+  const memberName = $("member-select").selectedOptions[0].textContent;
+  if (!confirm(`Link ${login.dataset.label} to ${memberName}?`)) return;
   $("approve").disabled = true;
   try {
     const { data: { session } } = await supabase.auth.getSession();
