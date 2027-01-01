@@ -624,6 +624,7 @@ async function loadDetail(id) {
   const rung = LADDER.indexOf(data.status);
   const next = rung < 0 ? [] : LADDER.slice(rung + 1, rung + 2); // one step at a time
   $("advance-to").replaceChildren(...next.map((name) => new Option(name, name, true, true)));
+  limitDates();
   $("advance-date").value = today();
   $("advance-note").value = "";
   $("advance-type").value = "";
@@ -634,6 +635,13 @@ async function loadDetail(id) {
   $("return-note").value = "";
   $("return").classList.toggle("hidden", data.status !== "Retired");
 }
+
+// Greys out future days in the pickers. Only a convenience: the server decides.
+// Also run on focus, in case the page has been open since yesterday.
+function limitDates() {
+  for (const id of ["advance-date", "return-date"]) $(id).max = today();
+}
+for (const id of ["advance-date", "return-date"]) $(id).addEventListener("focus", limitDates);
 
 // The retirement type is asked for, and required, only when retiring someone.
 function showRetirementType() {

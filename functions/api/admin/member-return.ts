@@ -25,8 +25,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (!isDate(returnDate)) return json({ error: "returnDate must be a date (YYYY-MM-DD)" }, 400);
   // The change takes effect at once, so it can't be dated ahead. The server's UTC date
   // is never behind a US evening, so a valid local date is never refused there.
-  if (returnDate > new Date().toISOString().slice(0, 10)) {
-    return json({ error: "return date is in the future" }, 400);
+  const today = new Date().toISOString().slice(0, 10);
+  if (returnDate > today) {
+    return json({ error: `Return date cannot be in the future (today is ${today})` }, 400);
   }
   if (note !== undefined && note !== null && typeof note !== "string") return json({ error: "note must be text" }, 400);
 
