@@ -102,7 +102,9 @@ function buildCaller(
 
   // Administrative capability is independent of patch standing, but a deactivated
   // member never holds it. Retired is exempt: is_active is not relied upon there.
-  const isAdmin = m.is_admin === true && (m.is_active === true || tier === "retired");
+  // CLAUDE.md rule 8: a locked member has no capabilities, admin flag or not.
+  // Standing alone decides whether there is a session to be admin of.
+  const isAdmin = m.is_admin === true && tier !== "locked";
   if (isAdmin) for (const c of ADMIN_CAPS) caps.add(c);
 
   return {
