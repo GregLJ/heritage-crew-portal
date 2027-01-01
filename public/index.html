@@ -103,9 +103,29 @@
         <form id="advance" class="hidden">
           <h4>Advance status</h4>
           <label>New status <select id="advance-to"></select></label><br>
+          <p id="advance-type-row" class="hidden"><label>Retirement type
+            <select id="advance-type">
+              <option value="">Choose a type</option>
+              <option>Medical</option>
+              <option>Tenured</option>
+              <option>Normal</option>
+            </select></label></p>
           <label>Effective date <input id="advance-date" type="date" required></label><br>
           <label>Note <input id="advance-note"></label><br>
           <button id="advance-go" type="submit">Advance</button>
+        </form>
+        <form id="return" class="hidden">
+          <h4>Return from retirement</h4>
+          <label>Return as
+            <select id="return-type" required>
+              <option value="">Choose a type</option>
+              <option value="Medical">Medical — Full Patch, tenure retained</option>
+              <option value="Tenured">Tenured — Full Patch, tenure retained</option>
+              <option value="Normal">Normal — Prospect, starts over (6 months)</option>
+            </select></label><br>
+          <label>Return date <input id="return-date" type="date" required></label><br>
+          <label>Note <input id="return-note"></label><br>
+          <button id="return-go" type="submit">Return</button>
         </form>
         <p id="advance-msg" role="status"></p>
       </fieldset>
@@ -191,6 +211,7 @@ const LADDER = ["Friend of", "Supporter", "Hangaround", "Prospect", "Full Patch"
 const ERROR_TEXT = {
   duplicate_email: "that email is already used by another member",
   must_advance_forward: "the new status must be above the current one",
+  not_retired: "this member is not retired",
   one_step_only: "a member can only move up one status at a time",
 };
 const statusLabel = (name) => name === "Friend of" ? "Friend of the Club — no patch yet" : name ?? "Unknown";
@@ -211,9 +232,10 @@ function hideRoster() {
   $("roster").classList.add("hidden");
   $("detail").classList.add("hidden");
   $("advance").classList.add("hidden");
+  $("return").classList.add("hidden");
   for (const id of ["roster-body", "patch-history", "officer-history", "advance-to"]) $(id).replaceChildren();
   for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "add-msg", "advance-msg"]) $(id).textContent = "";
-  for (const id of ["advance-date", "advance-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
+  for (const id of ["advance-date", "advance-note", "advance-type", "return-type", "return-date", "return-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
   for (const name of DETAIL_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
 }
 
@@ -237,7 +259,7 @@ async function rosterApi(path, body) {
     const data = await res.json().catch(() => null);
     if (run !== rosterRun) return null;
     if (!res.ok || !data) {
-      const error = new Error(ERROR_TEXT[data?.error] ?? data?.error ?? `the server returned ${res.status}`);
+      const error = new Error(ERROR_TEXT[data?.error] ?? data?.message ?? data?.error ?? `the server returned ${res.status}`);
       error.body = data;
       throw error;
     }
@@ -319,6 +341,7 @@ async function loadDetail(id) {
     detail = null;
     $("detail").classList.add("hidden");
     $("advance").classList.add("hidden");
+    $("return").classList.add("hidden");
     $("detail-msg").textContent = `Couldn't load that member: ${e.message}.`;
     return;
   }
@@ -339,7 +362,22 @@ async function loadDetail(id) {
   $("advance-to").replaceChildren(...next.map((name) => new Option(name, name, true, true)));
   $("advance-date").value = today();
   $("advance-note").value = "";
+  $("advance-type").value = "";
+  showRetirementType();
   $("advance").classList.toggle("hidden", next.length === 0);
+
+  const type = data.member.retirement_type;
+  $("return-type").value = ["Medical", "Tenured", "Normal"].includes(type) ? type : "";
+  $("return-date").value = today();
+  $("return-note").value = "";
+  $("return").classList.toggle("hidden", data.status !== "Retired");
+}
+
+// The retirement type is asked for, and required, only when retiring someone.
+function showRetirementType() {
+  const retiring = $("advance-to").value === "Retired";
+  $("advance-type-row").classList.toggle("hidden", !retiring);
+  $("advance-type").required = retiring;
 }
 
 async function writeDetail(body, done) {
@@ -414,6 +452,8 @@ $("add").addEventListener("submit", async (e) => {
   await selectMember(data.member_id);
 });
 
+$("advance-to").addEventListener("change", showRetirementType);
+
 $("advance").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!detail) return;
@@ -424,6 +464,13 @@ $("advance").addEventListener("submit", async (e) => {
     effectiveDate: $("advance-date").value,
     note: $("advance-note").value.trim() || null,
   };
+  if (body.toStatus === "Retired") {
+    body.retirementType = $("advance-type").value;
+    if (!body.retirementType) {
+      $("advance-msg").textContent = "Choose a retirement type first.";
+      return;
+    }
+  }
   let data;
   try {
     try {
@@ -441,6 +488,33 @@ $("advance").addEventListener("submit", async (e) => {
   await loadRoster();
   await loadDetail(body.memberId);
   $("advance-msg").textContent = `Advanced to ${body.toStatus}.`;
+});
+
+$("return").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!detail) return;
+  $("advance-msg").textContent = "";
+  const body = {
+    memberId: detail.id,
+    returnType: $("return-type").value,
+    returnDate: $("return-date").value,
+    note: $("return-note").value.trim() || null,
+  };
+  if (!body.returnType) {
+    $("advance-msg").textContent = "Choose how they return first.";
+    return;
+  }
+  let data;
+  try {
+    data = await rosterApi("/api/admin/member-return", body);
+  } catch (e) {
+    $("advance-msg").textContent = `Not completed: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  await loadRoster();
+  await loadDetail(body.memberId);
+  $("advance-msg").textContent = "Returned from retirement.";
 });
 
 $("detail-archive").addEventListener("click", async () => {
