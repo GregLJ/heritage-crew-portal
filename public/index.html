@@ -43,6 +43,20 @@
   <div id="ok" class="hidden">
     <h2>Your access</h2>
     <pre id="me"></pre>
+    <div id="admin" class="hidden">
+      <h2>Admin — pending sign-ins</h2>
+      <p id="admin-msg"></p>
+      <table id="pending-table">
+        <thead><tr><th></th><th>Email</th><th>Signed up</th></tr></thead>
+        <tbody id="pending-body"></tbody>
+      </table>
+      <p>
+        <label>Link to member
+          <select id="member-select"></select>
+        </label>
+        <button id="approve" type="button">Approve</button>
+      </p>
+    </div>
   </div>
 </section>
 
@@ -63,11 +77,60 @@ try {
   throw e; // stop the script
 }
 
+function hideAdmin() {
+  $("admin").classList.add("hidden");
+  $("pending-body").replaceChildren();
+  $("member-select").replaceChildren();
+  $("admin-msg").textContent = "";
+}
+
+async function renderAdmin(token, isAdmin) {
+  if (!isAdmin) { hideAdmin(); return; }
+
+  let data;
+  try {
+    const res = await fetch("/api/admin/pending", { headers: { authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`/api/admin/pending returned ${res.status}`);
+    data = await res.json();
+  } catch (e) {
+    console.error(e);
+    hideAdmin();
+    $("admin-msg").textContent = "Couldn't load pending sign-ins.";
+    $("admin").classList.remove("hidden");
+    return;
+  }
+
+  // Emails and names are set as text, never as HTML.
+  $("pending-body").replaceChildren(...data.pending.map((u) => {
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "pend";
+    radio.value = u.id;
+    radio.ariaLabel = `Select ${u.email ?? u.id}`;
+    const row = document.createElement("tr");
+    for (const content of [radio, u.email ?? "(no email)", new Date(u.created_at).toLocaleDateString()]) {
+      const cell = document.createElement("td");
+      cell.append(content);
+      row.append(cell);
+    }
+    return row;
+  }));
+
+  const first = new Option("Choose a member", "", true, true);
+  first.disabled = true;
+  $("member-select").replaceChildren(first,
+    ...data.members.map((m) => new Option(`${m.last_name}, ${m.first_name}`, m.id)));
+
+  $("admin-msg").textContent = data.pending.length ? "" : "No pending sign-ins.";
+  $("admin").classList.remove("hidden");
+}
+
 async function show() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) {
     $("signed-out").classList.remove("hidden");
     $("signed-in").classList.add("hidden");
+    hideAdmin();
     return;
   }
   $("signed-out").classList.add("hidden");
@@ -83,6 +146,7 @@ async function show() {
     console.error(e);
     for (const id of ["pending", "locked", "ok"]) $(id).classList.add("hidden");
     $("me").textContent = "";
+    hideAdmin();
     $("me-err").textContent = "We couldn't load your access. Reload the page to try again. If it keeps happening, contact an officer.";
     return;
   }
@@ -90,7 +154,36 @@ async function show() {
   const panel = me.tier === "anon" ? "pending" : me.tier === "locked" ? "locked" : "ok";
   for (const id of ["pending", "locked", "ok"]) $(id).classList.toggle("hidden", id !== panel);
   $("me").textContent = panel === "ok" ? JSON.stringify(me, null, 2) : "";
+  if (panel === "ok") await renderAdmin(session.access_token, me.isAdmin);
+  else hideAdmin();
 }
+
+$("approve").addEventListener("click", async () => {
+  const authUserId = document.querySelector('input[name="pend"]:checked')?.value;
+  const memberId = $("member-select").value;
+  if (!authUserId || !memberId) {
+    $("admin-msg").textContent = "Pick a sign-in and a member first.";
+    return;
+  }
+  $("admin-msg").textContent = "";
+  $("approve").disabled = true;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch("/api/admin/approve", {
+      method: "POST",
+      headers: { authorization: `Bearer ${session?.access_token}`, "content-type": "application/json" },
+      body: JSON.stringify({ memberId, authUserId }),
+    });
+    if (res.ok) { await show(); return; }
+    const body = await res.json().catch(() => null);
+    $("admin-msg").textContent = body?.error ?? `Approval failed (${res.status}).`;
+  } catch (e) {
+    console.error(e);
+    $("admin-msg").textContent = "Couldn't reach the server. Reload the page to see whether the approval went through.";
+  } finally {
+    $("approve").disabled = false;
+  }
+});
 
 $("google").addEventListener("click", async () => {
   $("err").textContent = "";

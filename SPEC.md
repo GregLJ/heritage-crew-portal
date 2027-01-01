@@ -14,7 +14,8 @@ Supabase database.
 - Dues collection via Stripe ACH (Phase 2)
 
 ## Account model
-- Accounts created manually by an admin, one at a time, for Hangaround and above.
+- An admin approves accounts one at a time, for Hangaround and above. Sign-ups stay
+  enabled; approval (linking `members.auth_user_id`) is the gate.
 - Members sign in with Google. `members.auth_user_id` links to `auth.users`.
 - `members.is_admin` is the only manually-granted privilege flag.
 - Officer authority is derived live from `officer_positions`.
