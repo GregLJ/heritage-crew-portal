@@ -42,7 +42,7 @@ const OFFICER_CAPS: readonly Capability[] = [
   "notes.confidential.read", "admin.documents",
 ];
 
-// members.is_admin adds these, unless the member is deactivated.
+// members.is_admin adds these, unless the member is locked.
 const ADMIN_CAPS: readonly Capability[] = [
   "admin.roster", "admin.officers", "admin.finance", "admin.documents", "admin.access",
   "notes.confidential.read",
@@ -100,8 +100,6 @@ function buildCaller(
     if (isOfficer) for (const c of OFFICER_CAPS) caps.add(c);
   }
 
-  // Administrative capability is independent of patch standing, but a deactivated
-  // member never holds it. Retired is exempt: is_active is not relied upon there.
   // CLAUDE.md rule 8: a locked member has no capabilities, admin flag or not.
   // Standing alone decides whether there is a session to be admin of.
   const isAdmin = m.is_admin === true && tier !== "locked";

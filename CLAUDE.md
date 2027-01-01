@@ -18,6 +18,7 @@
 6. **Every authorization decision goes through `resolveTier()`** and nothing else.
 7. **No hardcoded chapter, member, or officer names in application code.** The chapter is
    data, not a constant — this repo is the template for future charters.
+8. **A locked member has no capabilities**, whatever `is_admin` says.
 
 ## Database facts (verified 2027-01-01)
 
