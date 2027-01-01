@@ -5,17 +5,64 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Heritage Crew Portal</title>
 <style>
- body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
- input, button { font: inherit; padding: .4rem .5rem; margin: .25rem 0; }
- pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
- .hidden { display: none; }
- th, td { text-align: left; padding: .2rem .5rem; }
- .scroll { overflow-x: auto; }
+ * { box-sizing: border-box; }
+ body { font-family: system-ui, sans-serif; line-height: 1.4; color: #222; background: #f3f3f3; max-width: 88rem; margin: 0 auto; padding: 0 1rem 2rem; }
+ h1 { font-size: 1.25rem; margin: 0; }
+ h2 { font-size: 1.15rem; margin: 0 0 .75rem; }
+ h3, h4 { font-size: 1rem; margin: 0 0 .5rem; }
+ input, select, button { font: inherit; padding: .4rem .5rem; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: inherit; }
+ button { cursor: pointer; background: #e9e9e9; }
+ button:disabled { cursor: default; opacity: .6; }
+ pre { background: #fff; border: 1px solid #d5d5d5; padding: 1rem; margin: 0; overflow: auto; }
+ .hidden, .off { display: none !important; }
+
+ #topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; padding: .75rem 0; border-bottom: 1px solid #ccc; margin-bottom: 1rem; }
+ #session { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; overflow-wrap: anywhere; }
+ /* The script hides #signed-in and #roster; these follow along. */
+ body:has(#signed-in.hidden) #session,
+ body:has(#ok.hidden) .admin-only,
+ body:has(#roster.hidden) .admin-only { display: none; }
+
+ #tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid #ccc; margin-bottom: 1rem; }
+ #tabs button { background: none; border: 1px solid transparent; border-bottom: 0; border-radius: 4px 4px 0 0; padding: .5rem 1rem; }
+ #tabs button[aria-current="true"] { background: #fff; border-color: #ccc; font-weight: 600; margin-bottom: -1px; padding-bottom: calc(.5rem + 1px); }
+
+ table { border-collapse: collapse; width: 100%; background: #fff; }
+ th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #e2e2e2; }
+ th { background: #e9e9e9; }
+ .scroll { overflow-x: auto; border: 1px solid #d5d5d5; }
  #roster fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+ #pending-table { border: 1px solid #d5d5d5; }
+
+ .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+ .side { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
+ .card { background: #fff; border: 1px solid #d5d5d5; border-radius: 4px; padding: .75rem 1rem; margin-bottom: .75rem; overflow-wrap: anywhere; }
+ .card p { margin: .5rem 0; }
+ .card ul { margin: 0; padding-left: 1.25rem; }
+ .card br { display: none; }
+ .card label { display: grid; gap: .2rem; margin-bottom: .6rem; }
+ .card label.check { display: flex; align-items: center; gap: .4rem; }
+ .card input:not([type="checkbox"]), .card select { width: 100%; min-width: 0; }
+ #detail.hidden ~ .history, #detail:not(.hidden) ~ .empty { display: none; }
+
+ #add { max-width: 48rem; }
+ .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 1rem; }
+
+ @media (max-width: 799px) {
+  .split, .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; max-height: none; overflow: visible; }
+ }
 </style>
 </head>
 <body>
-<h1>Heritage Crew Portal</h1>
+<header id="topbar">
+  <h1>Heritage Crew Portal</h1>
+  <div id="session">
+    <label class="admin-only"><input id="roster-test" type="checkbox"> Include test rows</label>
+    <span>Signed in as <strong id="who"></strong></span>
+    <button id="signout">Sign out</button>
+  </div>
+</header>
 
 <p id="config-err" role="alert" style="color: #b00"></p>
 
@@ -26,7 +73,6 @@
 </section>
 
 <section id="signed-in" class="hidden">
-  <p>Signed in as <strong id="who"></strong> <button id="signout">Sign out</button></p>
   <p id="me-err" role="alert" style="color: #b00"></p>
   <div id="pending" class="hidden">
     <h2>Pending approval</h2>
@@ -37,90 +83,119 @@
     <p>Your account is linked to a member record, but that record does not currently have portal access. If you think this is a mistake, contact an officer.</p>
   </div>
   <div id="ok" class="hidden">
-    <h2>Your access</h2>
-    <pre id="me"></pre>
-    <div id="admin" class="hidden">
-      <h2>Admin — pending sign-ins</h2>
-      <p id="admin-msg"></p>
-      <table id="pending-table">
-        <thead><tr><th></th><th>Email</th><th>Signed up</th></tr></thead>
-        <tbody id="pending-body"></tbody>
-      </table>
-      <p>
-        <label>Link to member
-          <select id="member-select"></select>
-        </label>
-        <button id="approve" type="button">Approve</button>
-      </p>
+    <nav id="tabs" class="admin-only" aria-label="Sections">
+      <button id="tab-pending" type="button">Pending</button>
+      <button id="tab-roster" type="button">Roster</button>
+      <button id="tab-add" type="button">Add member</button>
+      <button id="tab-me" type="button">My access</button>
+    </nav>
+    <div id="panel-me" class="off">
+      <h2>Your access</h2>
+      <pre id="me"></pre>
+    </div>
+    <div id="panel-pending" class="off">
+      <div id="admin" class="hidden">
+        <h2>Pending sign-ins</h2>
+        <p id="admin-msg"></p>
+        <table id="pending-table">
+          <thead><tr><th></th><th>Email</th><th>Signed up</th></tr></thead>
+          <tbody id="pending-body"></tbody>
+        </table>
+        <p>
+          <label>Link to member
+            <select id="member-select"></select>
+          </label>
+          <button id="approve" type="button">Approve</button>
+        </p>
+      </div>
     </div>
     <div id="roster" class="hidden">
-      <h2>Admin — roster</h2>
       <fieldset id="roster-controls">
-        <p>
-          <label><input id="roster-inactive" type="checkbox"> Include inactive</label>
-          <label><input id="roster-test" type="checkbox"> Include test rows</label>
-        </p>
-        <form id="add">
-          <h3>Add member</h3>
-          <p>New members start as "Friend of the Club".</p>
-          <label>First name <input id="a-first_name" maxlength="100" required></label><br>
-          <label>Last name <input id="a-last_name" maxlength="100" required></label><br>
-          <label>Roadname <input id="a-roadname" maxlength="100"></label><br>
-          <label>Date joined (blank = today) <input id="a-date_joined" type="date"></label><br>
-          <label>Email <input id="a-email" type="email"></label><br>
-          <label>Date of birth <input id="a-date_of_birth" type="date"></label><br>
-          <label>Phone <input id="a-phone" type="tel"></label><br>
-          <label>Notes <input id="a-notes"></label><br>
-          <button id="add-create" type="submit">Create</button>
-        </form>
-        <p id="add-msg" role="status"></p>
-        <p id="roster-msg" role="status"></p>
-        <div class="scroll">
-          <table>
-            <thead><tr><th>Name</th><th>Roadname</th><th>Status</th><th>Active</th><th>Test</th><th></th></tr></thead>
-            <tbody id="roster-body"></tbody>
-          </table>
+        <div id="panel-add" class="off">
+          <form id="add" class="card">
+            <h2>Add member</h2>
+            <p>New members start as "Friend of the Club".</p>
+            <div class="form-grid">
+              <label>First name <input id="a-first_name" maxlength="100" required></label>
+              <label>Last name <input id="a-last_name" maxlength="100" required></label>
+              <label>Roadname <input id="a-roadname" maxlength="100"></label>
+              <label>Date joined (blank = today) <input id="a-date_joined" type="date"></label>
+              <label>Email <input id="a-email" type="email"></label>
+              <label>Date of birth <input id="a-date_of_birth" type="date"></label>
+              <label>Phone <input id="a-phone" type="tel"></label>
+              <label>Notes <input id="a-notes"></label>
+            </div>
+            <p id="add-msg" role="status"></p>
+            <button id="add-create" type="submit">Create</button>
+          </form>
         </div>
-        <p id="detail-msg" role="status"></p>
-        <form id="detail" class="hidden">
-          <h3 id="detail-name"></h3>
-          <p>Status: <span id="detail-status"></span></p>
-          <label>First name <input id="f-first_name" maxlength="100" required></label><br>
-          <label>Last name <input id="f-last_name" maxlength="100" required></label><br>
-          <label>Roadname <input id="f-roadname" maxlength="100"></label><br>
-          <label>Email <input id="f-email" type="email"></label><br>
-          <label>Date of birth <input id="f-date_of_birth" type="date"></label><br>
-          <label>Date joined <input id="f-date_joined" type="date" required></label><br>
-          <label><input id="f-dues_exempt" type="checkbox"> Dues exempt</label><br>
-          <label>Dues exemption reason <input id="f-dues_exemption_reason" maxlength="100"></label><br>
-          <button id="detail-save" type="submit">Save</button>
-          <button id="detail-archive" type="button">Archive</button>
-          <h4>Patch history</h4>
-          <ul id="patch-history"></ul>
-          <h4>Officer history</h4>
-          <ul id="officer-history"></ul>
-        </form>
-        <form id="advance" class="hidden">
-          <h4>Advance status</h4>
-          <label>New status <select id="advance-to"></select></label><br>
-          <p id="advance-type-row" class="hidden"><label>Retirement type
-            <select id="advance-type">
-              <option value="">Choose a type</option>
-              <option>Tenured</option>
-              <option>Medical</option>
-            </select></label></p>
-          <label>Effective date <input id="advance-date" type="date" required></label><br>
-          <label>Note <input id="advance-note"></label><br>
-          <button id="advance-go" type="submit">Advance</button>
-        </form>
-        <form id="return" class="hidden">
-          <h4>Return from retirement</h4>
-          <p>Tenure and patch history are retained. Dues resume.</p>
-          <label>Return date <input id="return-date" type="date" required></label><br>
-          <label>Note <input id="return-note"></label><br>
-          <button id="return-go" type="submit">Return to Full Patch</button>
-        </form>
-        <p id="advance-msg" role="status"></p>
+        <div id="panel-roster" class="off">
+          <div class="split">
+            <div>
+              <h2>Roster</h2>
+              <p><label><input id="roster-inactive" type="checkbox"> Include inactive</label></p>
+              <p id="roster-msg" role="status"></p>
+              <div class="scroll">
+                <table>
+                  <thead><tr><th>Name</th><th>Roadname</th><th>Status</th><th>Active</th><th>Test</th><th></th></tr></thead>
+                  <tbody id="roster-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="side">
+              <p id="detail-msg" role="status"></p>
+              <form id="detail" class="hidden">
+                <div class="card">
+                  <h3 id="detail-name"></h3>
+                  <p>Status: <span id="detail-status"></span></p>
+                </div>
+                <div class="card">
+                  <h4>Edit</h4>
+                  <label>First name <input id="f-first_name" maxlength="100" required></label><br>
+                  <label>Last name <input id="f-last_name" maxlength="100" required></label><br>
+                  <label>Roadname <input id="f-roadname" maxlength="100"></label><br>
+                  <label>Email <input id="f-email" type="email"></label><br>
+                  <label>Date of birth <input id="f-date_of_birth" type="date"></label><br>
+                  <label>Date joined <input id="f-date_joined" type="date" required></label><br>
+                  <label class="check"><input id="f-dues_exempt" type="checkbox"> Dues exempt</label><br>
+                  <label>Dues exemption reason <input id="f-dues_exemption_reason" maxlength="100"></label><br>
+                  <button id="detail-save" type="submit">Save</button>
+                  <button id="detail-archive" type="button">Archive</button>
+                </div>
+              </form>
+              <form id="advance" class="card hidden">
+                <h4>Advance status</h4>
+                <label>New status <select id="advance-to"></select></label><br>
+                <p id="advance-type-row" class="hidden"><label>Retirement type
+                  <select id="advance-type">
+                    <option value="">Choose a type</option>
+                    <option>Tenured</option>
+                    <option>Medical</option>
+                  </select></label></p>
+                <label>Effective date <input id="advance-date" type="date" required></label><br>
+                <label>Note <input id="advance-note"></label><br>
+                <button id="advance-go" type="submit">Advance</button>
+              </form>
+              <form id="return" class="card hidden">
+                <h4>Return from retirement</h4>
+                <p>Tenure and patch history are retained. Dues resume.</p>
+                <label>Return date <input id="return-date" type="date" required></label><br>
+                <label>Note <input id="return-note"></label><br>
+                <button id="return-go" type="submit">Return to Full Patch</button>
+              </form>
+              <p id="advance-msg" role="status"></p>
+              <div class="card history">
+                <h4>Patch history</h4>
+                <ul id="patch-history"></ul>
+              </div>
+              <div class="card history">
+                <h4>Officer history</h4>
+                <ul id="officer-history"></ul>
+              </div>
+              <p class="empty">Choose View on a member to see their details here.</p>
+            </div>
+          </div>
+        </div>
       </fieldset>
     </div>
   </div>
@@ -142,6 +217,28 @@ try {
   $("config-err").textContent = "We couldn't load the portal configuration. Reload the page to try again. If it keeps happening, contact an officer.";
   throw e; // stop the script
 }
+
+// ---- Tabs ----
+// Tabs use the "off" class. "hidden" stays with the code that checks access.
+const TABS = ["pending", "roster", "add", "me"];
+let tabUser = null; // who the current tab was chosen for, so a refresh keeps it
+
+function openTab(name) {
+  for (const tab of TABS) {
+    $(`panel-${tab}`).classList.toggle("off", tab !== name);
+    $(`tab-${tab}`).ariaCurrent = String(tab === name);
+  }
+}
+
+// Non-admins only have "My access". Admins get a default once per sign-in.
+function openDefaultTab(userId, isAdmin) {
+  if (!isAdmin) { tabUser = null; openTab("me"); return; }
+  if (tabUser === userId) return;
+  tabUser = userId;
+  openTab($("pending-body").childElementCount > 0 ? "pending" : "roster");
+}
+
+for (const tab of TABS) $(`tab-${tab}`).addEventListener("click", () => openTab(tab));
 
 function hideAdmin() {
   $("admin").classList.add("hidden");
@@ -238,6 +335,7 @@ async function rosterApi(path, body) {
   const run = rosterRun;
   rosterBusy++;
   $("roster-controls").disabled = true;
+  $("roster-test").disabled = true; // it sits in the top bar, outside the fieldset
   try {
     const { data: { session } } = await supabase.auth.getSession();
     const headers = { authorization: `Bearer ${session?.access_token}` };
@@ -260,6 +358,7 @@ async function rosterApi(path, body) {
   } finally {
     rosterBusy--;
     $("roster-controls").disabled = rosterBusy > 0;
+    $("roster-test").disabled = rosterBusy > 0;
   }
 }
 
@@ -513,6 +612,7 @@ $("detail-archive").addEventListener("click", async () => {
 async function show() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) {
+    tabUser = null;
     $("signed-out").classList.remove("hidden");
     $("signed-in").classList.add("hidden");
     hideAdmin();
@@ -542,7 +642,10 @@ async function show() {
   for (const id of ["pending", "locked", "ok"]) $(id).classList.toggle("hidden", id !== panel);
   $("me").textContent = panel === "ok" ? JSON.stringify(me, null, 2) : "";
   if (panel === "ok") {
-    await Promise.all([renderAdmin(session.access_token, me.isAdmin), renderRoster(me.isAdmin)]);
+    await Promise.all([
+      renderAdmin(session.access_token, me.isAdmin).then(() => openDefaultTab(session.user.id, me.isAdmin)),
+      renderRoster(me.isAdmin),
+    ]);
   } else {
     hideAdmin();
     hideRoster();
