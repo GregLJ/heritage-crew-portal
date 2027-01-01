@@ -42,7 +42,7 @@ const OFFICER_CAPS: readonly Capability[] = [
   "notes.confidential.read", "admin.documents",
 ];
 
-// members.is_admin adds these. Independent of patch standing.
+// members.is_admin adds these, unless the member is deactivated.
 const ADMIN_CAPS: readonly Capability[] = [
   "admin.roster", "admin.officers", "admin.finance", "admin.documents", "admin.access",
   "notes.confidential.read",
@@ -100,9 +100,10 @@ function buildCaller(
     if (isOfficer) for (const c of OFFICER_CAPS) caps.add(c);
   }
 
-  // Administrative capability is independent of standing: an admin is an admin
-  // whether or not they can vote.
-  if (m.is_admin) for (const c of ADMIN_CAPS) caps.add(c);
+  // Administrative capability is independent of patch standing, but a deactivated
+  // member never holds it. Retired is exempt: is_active is not relied upon there.
+  const isAdmin = m.is_admin === true && (m.is_active === true || tier === "retired");
+  if (isAdmin) for (const c of ADMIN_CAPS) caps.add(c);
 
   return {
     tier,
@@ -110,7 +111,7 @@ function buildCaller(
     memberId: m.id,
     patchStatusId: m.current_patch_status_id,
     rankOrder,
-    isAdmin: m.is_admin === true,
+    isAdmin,
     isOfficer,
   };
 }
