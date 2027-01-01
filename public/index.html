@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heritage Crew Portal</title>
+<style>
+ body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+ input, button { font: inherit; padding: .4rem .5rem; margin: .25rem 0; }
+ pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
+ .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>Heritage Crew Portal</h1>
+
+<section id="signed-out">
+  <h2>Sign in</h2>
+  <p>Temporary: email + password until Google sign-in is wired (S09).</p>
+  <form id="signin">
+    <label>Email <input id="email" type="email" autocomplete="username" required></label><br>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required></label><br>
+    <button type="submit">Sign in</button>
+  </form>
+  <p id="err" style="color: #b00"></p>
+</section>
+
+<section id="signed-in" class="hidden">
+  <p>Signed in as <strong id="who"></strong> <button id="signout">Sign out</button></p>
+  <div id="pending" class="hidden">
+    <h2>Pending approval</h2>
+    <p>Your account is signed in but not yet linked to a member record. An officer will approve it.</p>
+  </div>
+  <div id="ok" class="hidden">
+    <h2>Your access</h2>
+    <pre id="me"></pre>
+  </div>
+</section>
+
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const cfg = await (await fetch("/api/config")).json();
+const supabase = createClient(cfg.url, cfg.publishableKey);
+
+const $ = (id) => document.getElementById(id);
+
+async function show() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) {
+    $("signed-out").classList.remove("hidden");
+    $("signed-in").classList.add("hidden");
+    return;
+  }
+  $("signed-out").classList.add("hidden");
+  $("signed-in").classList.remove("hidden");
+  $("who").textContent = session.user.email ?? session.user.id;
+
+  const res = await fetch("/api/me", { headers: { authorization: `Bearer ${session.access_token}` } });
+  const me = await res.json();
+  if (me.tier === "anon") {
+    $("pending").classList.remove("hidden");
+    $("ok").classList.add("hidden");
+  } else {
+    $("pending").classList.add("hidden");
+    $("ok").classList.remove("hidden");
+    $("me").textContent = JSON.stringify(me, null, 2);
+  }
+}
+
+$("signin").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("err").textContent = "";
+  const { error } = await supabase.auth.signInWithPassword({
+    email: $("email").value.trim(), password: $("password").value,
+  });
+  if (error) { $("err").textContent = error.message; return; }
+  await show();
+});
+
+$("signout").addEventListener("click", async () => { await supabase.auth.signOut(); await show(); });
+
+supabase.auth.onAuthStateChange(() => { show(); });
+await show();
+</script>
+</body>
+</html>
