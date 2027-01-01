@@ -14,7 +14,9 @@
 <body>
 <h1>Heritage Crew Portal</h1>
 
-<section id="signed-out">
+<p id="config-err" role="alert" style="color: #b00"></p>
+
+<section id="signed-out" class="hidden">
   <h2>Sign in</h2>
   <p>Temporary: email + password until Google sign-in is wired (S09).</p>
   <form id="signin">
@@ -45,10 +47,19 @@
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.121.0";
 
-const cfg = await (await fetch("/api/config")).json();
-const supabase = createClient(cfg.url, cfg.publishableKey);
-
 const $ = (id) => document.getElementById(id);
+
+// Both sections start hidden, so a failure here leaves only the message on the page.
+let supabase;
+try {
+  const res = await fetch("/api/config");
+  if (!res.ok) throw new Error(`/api/config returned ${res.status}`);
+  const cfg = await res.json();
+  supabase = createClient(cfg.url, cfg.publishableKey); // throws if either value is missing
+} catch (e) {
+  $("config-err").textContent = "We couldn't load the portal configuration. Reload the page to try again. If it keeps happening, contact an officer.";
+  throw e; // stop the script
+}
 
 async function show() {
   const { data: { session } } = await supabase.auth.getSession();
