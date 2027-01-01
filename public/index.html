@@ -18,7 +18,9 @@
 
 <section id="signed-out" class="hidden">
   <h2>Sign in</h2>
-  <p>Temporary: email + password until Google sign-in is wired (S09).</p>
+  <p>Email and password is temporary; Google sign-in is the intended method.</p>
+  <button id="google" type="button">Sign in with Google</button>
+  <p style="color:#666;font-size:.9em">or, for now, email and password:</p>
   <form id="signin">
     <label>Email <input id="email" type="email" autocomplete="username" required></label><br>
     <label>Password <input id="password" type="password" autocomplete="current-password" required></label><br>
@@ -89,6 +91,15 @@ async function show() {
   for (const id of ["pending", "locked", "ok"]) $(id).classList.toggle("hidden", id !== panel);
   $("me").textContent = panel === "ok" ? JSON.stringify(me, null, 2) : "";
 }
+
+$("google").addEventListener("click", async () => {
+  $("err").textContent = "";
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin },
+  });
+  if (error) $("err").textContent = error.message;
+});
 
 $("signin").addEventListener("submit", async (e) => {
   e.preventDefault();
