@@ -1,6 +1,7 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
+import { readContact } from "../../_shared/member-contact.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -17,6 +18,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     .from("members").select("*").eq("id", id).maybeSingle();
   if (e1) return json({ error: "member lookup failed" }, 500);
   if (!member) return json({ error: "not found" }, 404);
+
+  const contact = await readContact(db, id);
+  if (!contact) return json({ error: "contact details lookup failed" }, 500);
 
   const { data: patches, error: e2 } = await db
     .from("member_patch_history").select("*").eq("member_id", id)
@@ -41,7 +45,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const { data: types, error: e5 } = await db.from("officer_position_types").select("id, title");
   if (e4 || e5) {
     return json({
-      member, status, patch_history, officer_history: null,
+      member, contact, status, patch_history, officer_history: null,
       officer_history_note: "The officer position tables could not be read.",
     });
   }
@@ -51,5 +55,5 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     title: title.get(o.position_type_id) ?? null,
   }));
 
-  return json({ member, status, patch_history, officer_history });
+  return json({ member, contact, status, patch_history, officer_history });
 };

@@ -48,7 +48,12 @@
  .card label { display: grid; gap: .2rem; margin-bottom: .6rem; }
  .card label.check { display: flex; align-items: center; gap: .4rem; }
  .card input:not([type="checkbox"]), .card select { width: 100%; min-width: 0; }
- #detail.hidden ~ .history, #detail:not(.hidden) ~ .empty { display: none; }
+ .card textarea { width: 100%; font: inherit; padding: .4rem .5rem; border: 1px solid #bbb; border-radius: 4px; }
+ .card h5 { font-size: .9rem; margin: .75rem 0 .35rem; }
+ #detail-summary dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .15rem .5rem; margin: 0; }
+ #detail-summary dt { color: #666; }
+ #detail-summary dd { margin: 0; white-space: pre-wrap; }
+ #detail.hidden ~ #other, #detail.hidden ~ .history, #detail:not(.hidden) ~ .empty { display: none; }
 
  .report-table { overflow-x: auto; margin-bottom: 1rem; }
  #report-output h4 { margin-top: .75rem; }
@@ -176,20 +181,55 @@
                 <div class="card">
                   <h3 id="detail-name"></h3>
                   <p>Status: <span id="detail-status"></span></p>
+                  <div id="detail-summary"></div>
                 </div>
                 <div class="card">
                   <h4>Edit</h4>
-                  <label>First name <input id="f-first_name" maxlength="100" required></label><br>
-                  <label>Last name <input id="f-last_name" maxlength="100" required></label><br>
-                  <label>Roadname <input id="f-roadname" maxlength="100"></label><br>
-                  <label>Email <input id="f-email" type="email"></label><br>
-                  <label>Date of birth <input id="f-date_of_birth" type="date"></label><br>
-                  <label>Date joined <input id="f-date_joined" type="date" required></label><br>
-                  <label class="check"><input id="f-dues_exempt" type="checkbox"> Dues exempt</label><br>
-                  <label>Dues exemption reason <input id="f-dues_exemption_reason" maxlength="100"></label><br>
-                  <button id="detail-save" type="submit">Save</button>
-                  <button id="detail-archive" type="button">Archive</button>
+                  <h5>Name</h5>
+                  <div class="form-grid">
+                    <label>First name <input id="f-first_name" maxlength="100" required></label>
+                    <label>Last name <input id="f-last_name" maxlength="100" required></label>
+                    <label>Roadname <input id="f-roadname" maxlength="100"></label>
+                  </div>
+                  <h5>Contact</h5>
+                  <div class="form-grid">
+                    <label>Phone <input id="f-phone-phone_number" type="tel" maxlength="30"></label>
+                    <label>Email <input id="f-email" type="email"></label>
+                    <label>Street <input id="f-address-street_1" maxlength="255"></label>
+                    <label>Street line 2 <input id="f-address-street_2" maxlength="255"></label>
+                    <label>City <input id="f-address-city" maxlength="100"></label>
+                    <label>State <input id="f-address-state" maxlength="50"></label>
+                    <label>ZIP <input id="f-address-postal_code" maxlength="20"></label>
+                  </div>
+                  <h5>Emergency contact</h5>
+                  <div class="form-grid">
+                    <label>Name <input id="f-emergency-contact_name" maxlength="150"></label>
+                    <label>Phone <input id="f-emergency-phone_number" type="tel" maxlength="30"></label>
+                    <label>Relationship <input id="f-emergency-relationship" maxlength="100"></label>
+                  </div>
+                  <h5>Vehicle</h5>
+                  <div class="form-grid">
+                    <label>Year <input id="f-vehicle-year" type="number" min="1900" max="2100" step="1"></label>
+                    <label>Make <input id="f-vehicle-make" maxlength="50"></label>
+                    <label>Model <input id="f-vehicle-model" maxlength="50"></label>
+                    <label>Plate <input id="f-vehicle-plate_number" maxlength="20"></label>
+                  </div>
+                  <h5>Notes</h5>
+                  <label>Notes <textarea id="f-note-note_text" rows="3"></textarea></label>
+                  <p id="notes-several" class="hidden">This member has several notes. They are shown above and can't be edited here.</p>
+                  <button id="detail-save" type="submit">Save changes</button>
+                  <span id="save-msg" role="status"></span>
                 </div>
+              </form>
+              <form id="other" class="card">
+                <h4>Other details</h4>
+                <label>Date of birth <input id="f-date_of_birth" type="date"></label>
+                <label>Date joined <input id="f-date_joined" type="date" required></label>
+                <label class="check"><input id="f-dues_exempt" type="checkbox"> Dues exempt</label>
+                <label>Dues exemption reason <input id="f-dues_exemption_reason" maxlength="100"></label>
+                <button id="other-save" type="submit">Save other details</button>
+                <button id="detail-archive" type="button">Archive</button>
+                <span id="other-msg" role="status"></span>
               </form>
               <form id="advance" class="card hidden">
                 <h4>Advance status</h4>
@@ -320,8 +360,24 @@ async function renderAdmin(token, isAdmin) {
 // ---- Admin roster ----
 // Member-supplied text is only ever set as text, never as HTML.
 
-const DETAIL_FIELDS = ["first_name", "last_name", "roadname", "email", "date_of_birth",
-  "date_joined", "dues_exempt", "dues_exemption_reason"];
+// The edit form and the summary, in the same order: [group, [table, column, label]...].
+// "member" is the members row; the others are rows in their own tables.
+const EDIT_GROUPS = [
+  ["Name", ["member", "first_name", "First name"], ["member", "last_name", "Last name"],
+    ["member", "roadname", "Roadname"]],
+  ["Contact", ["phone", "phone_number", "Phone"], ["member", "email", "Email"],
+    ["address", "street_1", "Street"], ["address", "street_2", "Street line 2"], ["address", "city", "City"],
+    ["address", "state", "State"], ["address", "postal_code", "ZIP"]],
+  ["Emergency contact", ["emergency", "contact_name", "Name"], ["emergency", "phone_number", "Phone"],
+    ["emergency", "relationship", "Relationship"]],
+  ["Vehicle", ["vehicle", "year", "Year"], ["vehicle", "make", "Make"], ["vehicle", "model", "Model"],
+    ["vehicle", "plate_number", "Plate"]],
+  ["Notes", ["note", "note_text", "Notes"]],
+];
+const EDIT_FIELDS = EDIT_GROUPS.flatMap(([, ...fields]) => fields);
+const OTHER_FIELDS = ["date_of_birth", "date_joined", "dues_exempt", "dues_exemption_reason"];
+const GROUP_LABEL = { phone: "phone", address: "address", emergency: "emergency contact", vehicle: "vehicle", note: "notes" };
+const editInput = ([table, column]) => $(table === "member" ? `f-${column}` : `f-${table}-${column}`);
 const ADD_FIELDS = ["first_name", "last_name", "roadname", "date_joined", "email",
   "date_of_birth", "phone", "notes"];
 // Lowest to highest. The server has its own copy and has the final say.
@@ -344,21 +400,24 @@ function today() {
 const eligibleLabel = (date) => !date ? "-" : date <= today() ? "Yes" : date;
 
 let detail = null;    // the member row in the detail form
+let contact = null;   // that member's phone, address, emergency contact, vehicle and notes
 let rosterRun = 0;    // goes up when the roster is hidden, so late responses are dropped
 let rosterBusy = 0;   // requests in flight
 
 function hideRoster() {
   rosterRun++;
   detail = null;
+  contact = null;
   clearReport();
   $("roster").classList.add("hidden");
   $("detail").classList.add("hidden");
   $("advance").classList.add("hidden");
   $("return").classList.add("hidden");
-  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to"]) $(id).replaceChildren();
-  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "add-msg", "advance-msg"]) $(id).textContent = "";
+  for (const id of ["roster-body", "patch-history", "officer-history", "advance-to", "detail-summary"]) $(id).replaceChildren();
+  for (const id of ["roster-msg", "detail-msg", "detail-name", "detail-status", "save-msg", "other-msg", "add-msg", "advance-msg"]) $(id).textContent = "";
   for (const id of ["advance-date", "advance-note", "advance-type", "return-date", "return-note", ...ADD_FIELDS.map((name) => `a-${name}`)]) $(id).value = "";
-  for (const name of DETAIL_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
+  for (const field of EDIT_FIELDS) editInput(field).value = "";
+  for (const name of OTHER_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
 }
 
 // Calls a roster route with every roster control disabled. Returns null if the
@@ -576,15 +635,50 @@ function selectMember(id) {
   return loadDetail(id);
 }
 
-function fillDetail(member) {
-  detail = member;
-  $("detail-name").textContent =
-    `${member.last_name}, ${member.first_name}${member.is_active ? "" : " (inactive)"}`;
-  for (const name of DETAIL_FIELDS) {
-    if (name === "dues_exempt") $("f-dues_exempt").checked = member.dues_exempt === true;
-    else $(`f-${name}`).value = member[name] ?? "";
+// What is stored now, as text. Empty is "".
+function storedValue([table, column]) {
+  const row = table === "member" ? detail
+    : table === "note" ? (contact.notes.length === 1 ? contact.notes[0] : null)
+    : contact.groups[table];
+  return String(row?.[column] ?? "").replace(/\r\n/g, "\n").trim();
+}
+
+function fillEditForm() {
+  for (const field of EDIT_FIELDS) editInput(field).value = storedValue(field);
+  const several = contact.notes.length > 1;
+  $("f-note-note_text").disabled = several;
+  $("notes-several").classList.toggle("hidden", !several);
+}
+
+function fillOtherForm() {
+  for (const name of OTHER_FIELDS) {
+    if (name === "dues_exempt") $("f-dues_exempt").checked = detail.dues_exempt === true;
+    else $(`f-${name}`).value = detail[name] ?? "";
   }
-  $("detail-archive").textContent = member.is_active ? "Archive" : "Restore";
+}
+
+// Groups and lines with nothing in them are left out.
+function fillSummary() {
+  $("detail-name").textContent =
+    `${detail.last_name}, ${detail.first_name}${detail.is_active ? "" : " (inactive)"}`;
+  $("detail-archive").textContent = detail.is_active ? "Archive" : "Restore";
+  $("detail-summary").replaceChildren(...EDIT_GROUPS.flatMap(([title, ...fields]) => {
+    const lines = title === "Notes"
+      ? contact.notes.map((n) => ["Notes", n.note_text])
+      : fields.map((field) => [field[2], storedValue(field)]).filter(([, value]) => value);
+    if (lines.length === 0) return [];
+    const heading = document.createElement("h5");
+    heading.textContent = title;
+    const list = document.createElement("dl");
+    for (const [label, value] of lines) {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const text = document.createElement("dd");
+      text.textContent = value;
+      list.append(term, text);
+    }
+    return [heading, list];
+  }));
 }
 
 function fillHistory(list, lines) {
@@ -596,13 +690,13 @@ function fillHistory(list, lines) {
 }
 
 async function loadDetail(id) {
-  $("detail-msg").textContent = "";
-  $("advance-msg").textContent = "";
+  for (const id of ["detail-msg", "save-msg", "other-msg", "advance-msg"]) $(id).textContent = "";
   let data;
   try {
     data = await rosterApi(`/api/admin/member?id=${encodeURIComponent(id)}`);
   } catch (e) {
     detail = null;
+    contact = null;
     $("detail").classList.add("hidden");
     $("advance").classList.add("hidden");
     $("return").classList.add("hidden");
@@ -610,7 +704,11 @@ async function loadDetail(id) {
     return;
   }
   if (!data) return;
-  fillDetail(data.member);
+  detail = data.member;
+  contact = data.contact;
+  fillSummary();
+  fillEditForm();
+  fillOtherForm();
   const note = (text) => text ? ` — ${text}` : "";
   fillHistory("patch-history", data.patch_history.map((p) =>
     `${p.effective_date} to ${p.end_date ?? "now"}: ${p.status ?? "Unknown status"}${note(p.notes)}`));
@@ -650,19 +748,25 @@ function showRetirementType() {
   $("advance-type").required = retiring;
 }
 
-async function writeDetail(body, done) {
-  $("detail-msg").textContent = "";
+// Saves, then refreshes the summary and the roster. Returns true if it was saved.
+// The caller refills its own form, so unsaved edits in the other one survive.
+async function writeDetail(body, done, message) {
+  $(message).textContent = "";
   let data;
   try {
     data = await rosterApi("/api/admin/member-write", { ...body, memberId: detail.id });
   } catch (e) {
-    $("detail-msg").textContent = `Not saved: ${e.message}.`;
-    return;
+    $(message).textContent = `Not saved: ${e.message}.`;
+    if (e.body?.saved?.length) await loadRoster(); // part of it was saved
+    return false;
   }
-  if (!data) return;
-  fillDetail(data.member);
-  $("detail-msg").textContent = done;
+  if (!data) return false;
+  detail = data.member;
+  if (data.contact) contact = data.contact;
+  fillSummary();
+  $(message).textContent = done;
   await loadRoster();
+  return true;
 }
 
 async function renderRoster(isAdmin) {
@@ -682,18 +786,49 @@ for (const id of ["roster-inactive", "roster-test"]) $(id).addEventListener("cha
 $("detail").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!detail) return;
+  const typed = (field) => editInput(field).value.trim();
+  const changed = EDIT_FIELDS.filter((field) => !editInput(field).disabled && typed(field) !== storedValue(field));
+  if (changed.length === 0) {
+    $("save-msg").textContent = "No changes to save.";
+    return;
+  }
+  const body = { action: "update" };
+  const removed = [];
+  for (const [table, column] of changed) {
+    if (table === "member") {
+      body.fields ??= {};
+      body.fields[column] = typed([table, column]) || null;
+      continue;
+    }
+    if (body.groups?.[table]) continue;
+    // A group is one row in its own table, so it is sent whole.
+    const fields = EDIT_FIELDS.filter((field) => field[0] === table);
+    const values = fields.map((field) => [field[1], typed(field) || null]);
+    body.groups ??= {};
+    body.groups[table] = Object.fromEntries(values.map(([key, value]) =>
+      [key, key === "year" && value ? Number(value) : value]));
+    if (values.every(([, value]) => value === null)) removed.push(GROUP_LABEL[table]);
+  }
+  if (removed.length > 0
+    && !confirm(`Remove ${detail.first_name} ${detail.last_name}'s ${removed.join(", ")}? This can't be undone.`)) return;
+  if (await writeDetail(body, "Saved.", "save-msg")) fillEditForm();
+});
+
+$("other").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!detail) return;
   const fields = {};
-  for (const name of DETAIL_FIELDS) {
+  for (const name of OTHER_FIELDS) {
     const input = $(`f-${name}`);
     const value = name === "dues_exempt" ? input.checked : input.value.trim() || null;
     const before = name === "dues_exempt" ? detail.dues_exempt === true : detail[name] || null;
     if (value !== before) fields[name] = value;
   }
   if (Object.keys(fields).length === 0) {
-    $("detail-msg").textContent = "No changes to save.";
+    $("other-msg").textContent = "No changes to save.";
     return;
   }
-  await writeDetail({ action: "update", fields }, "Saved.");
+  if (await writeDetail({ action: "update", fields }, "Saved.", "other-msg")) fillOtherForm();
 });
 
 $("add").addEventListener("submit", async (e) => {
@@ -784,9 +919,9 @@ $("return").addEventListener("submit", async (e) => {
 
 $("detail-archive").addEventListener("click", async () => {
   if (!detail) return;
-  if (!detail.is_active) { await writeDetail({ action: "restore" }, "Restored."); return; }
+  if (!detail.is_active) { await writeDetail({ action: "restore" }, "Restored.", "other-msg"); return; }
   if (!confirm(`Archive ${detail.first_name} ${detail.last_name}?`)) return;
-  await writeDetail({ action: "archive" }, "Archived.");
+  await writeDetail({ action: "archive" }, "Archived.", "other-msg");
 });
 
 async function show() {

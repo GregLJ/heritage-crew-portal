@@ -1,11 +1,12 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
+import { GROUPS, parseGroups, readContact, saveGroup } from "../../_shared/member-contact.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-// The only columns "update" may write. Never add is_admin, is_test,
+// The only members columns "update" may write. Never add is_admin, is_test,
 // current_patch_status_id or auth_user_id here.
 const EDITABLE = new Map<string, { type: "text" | "date" | "boolean"; required?: true }>([
   ["first_name", { type: "text", required: true }],
@@ -40,7 +41,9 @@ function problem(fields: Record<string, unknown>): string | null {
 }
 
 // POST /api/admin/member-write
-//   { action: "update", memberId, fields } | { action: "archive" | "restore", memberId }
+//   { action: "update", memberId, fields?, groups? } | { action: "archive" | "restore", memberId }
+// fields are members columns. groups are phone, address, emergency, vehicle and note: each is
+// sent whole, and one with every value null is removed.
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const db = serviceDb(env);
   const caller = await resolveTier(db, await callerUserId(request, db));
@@ -48,26 +51,43 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   let body: unknown;
   try { body = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
-  const { action, memberId, fields } =
-    (body ?? {}) as { action?: unknown; memberId?: unknown; fields?: unknown };
+  const { action, memberId, fields, groups } =
+    (body ?? {}) as { action?: unknown; memberId?: unknown; fields?: unknown; groups?: unknown };
   if (typeof memberId !== "string" || !UUID.test(memberId)) {
     return json({ error: "memberId must be a uuid" }, 400);
   }
 
-  let changes: Record<string, unknown>;
+  let changes: Record<string, unknown> | null = null;
+  let groupChanges: Exclude<ReturnType<typeof parseGroups>, string> = new Map();
   if (action === "archive") changes = { is_active: false };
   else if (action === "restore") changes = { is_active: true };
   else if (action === "update") {
-    if (typeof fields !== "object" || fields === null || Array.isArray(fields)) {
-      return json({ error: "fields must be an object" }, 400);
+    if (fields !== undefined || groups === undefined) {
+      if (typeof fields !== "object" || fields === null || Array.isArray(fields)) {
+        return json({ error: "fields must be an object" }, 400);
+      }
+      changes = fields as Record<string, unknown>;
+      const wrong = problem(changes);
+      if (wrong) return json({ error: wrong }, 400);
     }
-    changes = fields as Record<string, unknown>;
-    const wrong = problem(changes);
-    if (wrong) return json({ error: wrong }, 400);
+    if (groups !== undefined) {
+      const parsed = parseGroups(groups);
+      if (typeof parsed === "string") return json({ error: parsed }, 400);
+      if (parsed.size === 0) return json({ error: "groups is empty" }, 400);
+      groupChanges = parsed;
+    }
   } else return json({ error: "unknown action" }, 400);
 
-  const { data: member, error } = await db
-    .from("members").update(changes).eq("id", memberId).select("*").maybeSingle();
+  // Everything is checked before the first write, because the writes are not one transaction.
+  const before = groupChanges.size ? await readContact(db, memberId) : null;
+  if (groupChanges.size && !before) return json({ error: "contact details lookup failed; nothing was changed" }, 500);
+  if (groupChanges.has("note") && before && before.notes.length > 1) {
+    return json({ error: "this member has several notes, which can't be edited here" }, 409);
+  }
+
+  const { data: member, error } = await (changes
+    ? db.from("members").update(changes).eq("id", memberId).select("*").maybeSingle()
+    : db.from("members").select("*").eq("id", memberId).maybeSingle());
   if (error) {
     if (error.code === "23505") return json({ error: "that email is already used by another member" }, 409);
     // Postgres class 22 is a bad value (impossible date, too long); 23 is a broken constraint.
@@ -75,6 +95,23 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ error: "update failed" }, 500);
   }
   if (!member) return json({ error: "not found" }, 404);
+  if (!before) return json({ ok: true, member });
 
-  return json({ ok: true, member });
+  const saved = changes ? ["name and email"] : [];
+  for (const [name, values] of groupChanges) {
+    const row = name === "note" ? before.notes[0] : before.groups[name];
+    const failed = await saveGroup(db, memberId, name, values, row?.id ?? null, caller.memberId);
+    if (failed) {
+      const why = /^2[23]/.test(failed.code ?? "") ? "one of the values is not valid" : "the update failed";
+      return json({
+        error: `${GROUPS[name].label}: ${why}; ${saved.length ? `already saved: ${saved.join(", ")}` : "nothing was changed"}`,
+        saved,
+      }, 500);
+    }
+    saved.push(GROUPS[name].label);
+  }
+
+  const contact = await readContact(db, memberId);
+  if (!contact) return json({ error: "the changes were saved, but could not be read back", saved }, 500);
+  return json({ ok: true, member, contact });
 };
