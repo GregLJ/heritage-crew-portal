@@ -31,6 +31,10 @@
     <h2>Pending approval</h2>
     <p>Your account is signed in but not yet linked to a member record. An officer will approve it.</p>
   </div>
+  <div id="locked" class="hidden">
+    <h2>No portal access</h2>
+    <p>Your account is linked to a member record, but that record does not currently have portal access. If you think this is a mistake, contact an officer.</p>
+  </div>
   <div id="ok" class="hidden">
     <h2>Your access</h2>
     <pre id="me"></pre>
@@ -58,14 +62,9 @@ async function show() {
 
   const res = await fetch("/api/me", { headers: { authorization: `Bearer ${session.access_token}` } });
   const me = await res.json();
-  if (me.tier === "anon") {
-    $("pending").classList.remove("hidden");
-    $("ok").classList.add("hidden");
-  } else {
-    $("pending").classList.add("hidden");
-    $("ok").classList.remove("hidden");
-    $("me").textContent = JSON.stringify(me, null, 2);
-  }
+  const panel = me.tier === "anon" ? "pending" : me.tier === "locked" ? "locked" : "ok";
+  for (const id of ["pending", "locked", "ok"]) $(id).classList.toggle("hidden", id !== panel);
+  $("me").textContent = panel === "ok" ? JSON.stringify(me, null, 2) : "";
 }
 
 $("signin").addEventListener("submit", async (e) => {
