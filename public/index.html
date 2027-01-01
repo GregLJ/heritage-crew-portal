@@ -9,6 +9,9 @@
  input, button { font: inherit; padding: .4rem .5rem; margin: .25rem 0; }
  pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
  .hidden { display: none; }
+ th, td { text-align: left; padding: .2rem .5rem; }
+ .scroll { overflow-x: auto; }
+ #roster fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 </style>
 </head>
 <body>
@@ -18,14 +21,7 @@
 
 <section id="signed-out" class="hidden">
   <h2>Sign in</h2>
-  <p>Email and password is temporary; Google sign-in is the intended method.</p>
   <button id="google" type="button">Sign in with Google</button>
-  <p style="color:#666;font-size:.9em">or, for now, email and password:</p>
-  <form id="signin">
-    <label>Email <input id="email" type="email" autocomplete="username" required></label><br>
-    <label>Password <input id="password" type="password" autocomplete="current-password" required></label><br>
-    <button type="submit">Sign in</button>
-  </form>
   <p id="err" style="color: #b00"></p>
 </section>
 
@@ -56,6 +52,40 @@
         </label>
         <button id="approve" type="button">Approve</button>
       </p>
+    </div>
+    <div id="roster" class="hidden">
+      <h2>Admin — roster</h2>
+      <fieldset id="roster-controls">
+        <p>
+          <label><input id="roster-inactive" type="checkbox"> Include inactive</label>
+          <label><input id="roster-test" type="checkbox"> Include test rows</label>
+        </p>
+        <p id="roster-msg" role="status"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Name</th><th>Roadname</th><th>Status</th><th>Active</th><th>Test</th><th></th></tr></thead>
+            <tbody id="roster-body"></tbody>
+          </table>
+        </div>
+        <p id="detail-msg" role="status"></p>
+        <form id="detail" class="hidden">
+          <h3 id="detail-name"></h3>
+          <label>First name <input id="f-first_name" maxlength="100" required></label><br>
+          <label>Last name <input id="f-last_name" maxlength="100" required></label><br>
+          <label>Roadname <input id="f-roadname" maxlength="100"></label><br>
+          <label>Email <input id="f-email" type="email"></label><br>
+          <label>Date of birth <input id="f-date_of_birth" type="date"></label><br>
+          <label>Date joined <input id="f-date_joined" type="date" required></label><br>
+          <label><input id="f-dues_exempt" type="checkbox"> Dues exempt</label><br>
+          <label>Dues exemption reason <input id="f-dues_exemption_reason" maxlength="100"></label><br>
+          <button id="detail-save" type="submit">Save</button>
+          <button id="detail-archive" type="button">Archive</button>
+          <h4>Patch history</h4>
+          <ul id="patch-history"></ul>
+          <h4>Officer history</h4>
+          <ul id="officer-history"></ul>
+        </form>
+      </fieldset>
     </div>
   </div>
 </section>
@@ -126,12 +156,194 @@ async function renderAdmin(token, isAdmin) {
   $("admin").classList.remove("hidden");
 }
 
+// ---- Admin roster ----
+// Member-supplied text is only ever set as text, never as HTML.
+
+const DETAIL_FIELDS = ["first_name", "last_name", "roadname", "email", "date_of_birth",
+  "date_joined", "dues_exempt", "dues_exemption_reason"];
+let detail = null;    // the member row in the detail form
+let rosterRun = 0;    // goes up when the roster is hidden, so late responses are dropped
+let rosterBusy = 0;   // requests in flight
+
+function hideRoster() {
+  rosterRun++;
+  detail = null;
+  $("roster").classList.add("hidden");
+  $("detail").classList.add("hidden");
+  for (const id of ["roster-body", "patch-history", "officer-history"]) $(id).replaceChildren();
+  for (const id of ["roster-msg", "detail-msg", "detail-name"]) $(id).textContent = "";
+  for (const name of DETAIL_FIELDS) { $(`f-${name}`).value = ""; $(`f-${name}`).checked = false; }
+}
+
+// Calls a roster route with every roster control disabled. Returns null if the
+// roster was hidden while waiting. Throws with a message that is fit to show.
+async function rosterApi(path, body) {
+  const run = rosterRun;
+  rosterBusy++;
+  $("roster-controls").disabled = true;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const headers = { authorization: `Bearer ${session?.access_token}` };
+    if (body) headers["content-type"] = "application/json";
+    let res;
+    try {
+      res = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) });
+    } catch (e) {
+      console.error(e);
+      throw new Error("couldn't reach the server");
+    }
+    const data = await res.json().catch(() => null);
+    if (run !== rosterRun) return null;
+    if (!res.ok || !data) throw new Error(data?.error ?? `the server returned ${res.status}`);
+    return data;
+  } finally {
+    rosterBusy--;
+    $("roster-controls").disabled = rosterBusy > 0;
+  }
+}
+
+function tableRow(cells) {
+  const row = document.createElement("tr");
+  for (const content of cells) {
+    const cell = document.createElement("td");
+    cell.append(content);
+    row.append(cell);
+  }
+  return row;
+}
+
+async function loadRoster() {
+  const query = new URLSearchParams();
+  if (!$("roster-inactive").checked) query.set("active_only", "1");
+  if ($("roster-test").checked) query.set("test", "1");
+  let data;
+  try {
+    data = await rosterApi(`/api/admin/roster?${query}`);
+  } catch (e) {
+    $("roster-body").replaceChildren();
+    $("roster-msg").textContent = `Couldn't load the roster: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  $("roster-body").replaceChildren(...data.members.map((m) => {
+    const view = document.createElement("button");
+    view.type = "button";
+    view.textContent = "View";
+    view.ariaLabel = `View ${m.first_name} ${m.last_name}`;
+    view.addEventListener("click", () => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("member", m.id);
+      history.replaceState(null, "", url);
+      return loadDetail(m.id);
+    });
+    return tableRow([`${m.last_name}, ${m.first_name}`, m.roadname ?? "", m.status ?? "",
+      m.is_active ? "Yes" : "No", m.is_test ? "Yes" : "No", view]);
+  }));
+  $("roster-msg").textContent = data.members.length ? "" : "No members to show.";
+}
+
+function fillDetail(member) {
+  detail = member;
+  $("detail-name").textContent =
+    `${member.last_name}, ${member.first_name}${member.is_active ? "" : " (inactive)"}`;
+  for (const name of DETAIL_FIELDS) {
+    if (name === "dues_exempt") $("f-dues_exempt").checked = member.dues_exempt === true;
+    else $(`f-${name}`).value = member[name] ?? "";
+  }
+  $("detail-archive").textContent = member.is_active ? "Archive" : "Restore";
+}
+
+function fillHistory(list, lines) {
+  $(list).replaceChildren(...(lines.length ? lines : ["None recorded."]).map((line) => {
+    const item = document.createElement("li");
+    item.textContent = line;
+    return item;
+  }));
+}
+
+async function loadDetail(id) {
+  $("detail-msg").textContent = "";
+  let data;
+  try {
+    data = await rosterApi(`/api/admin/member?id=${encodeURIComponent(id)}`);
+  } catch (e) {
+    detail = null;
+    $("detail").classList.add("hidden");
+    $("detail-msg").textContent = `Couldn't load that member: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  fillDetail(data.member);
+  const note = (text) => text ? ` — ${text}` : "";
+  fillHistory("patch-history", data.patch_history.map((p) =>
+    `${p.effective_date} to ${p.end_date ?? "now"}: ${p.status ?? "Unknown status"}${note(p.notes)}`));
+  fillHistory("officer-history", data.officer_history
+    ? data.officer_history.map((o) =>
+      `${o.start_date} to ${o.end_date ?? "now"}: ${o.title ?? "Unknown position"}${o.is_acting ? " (acting)" : ""}${note(o.notes)}`)
+    : [data.officer_history_note]);
+  $("detail").classList.remove("hidden");
+}
+
+async function writeDetail(body, done) {
+  $("detail-msg").textContent = "";
+  let data;
+  try {
+    data = await rosterApi("/api/admin/member-write", { ...body, memberId: detail.id });
+  } catch (e) {
+    $("detail-msg").textContent = `Not saved: ${e.message}.`;
+    return;
+  }
+  if (!data) return;
+  fillDetail(data.member);
+  $("detail-msg").textContent = done;
+  await loadRoster();
+}
+
+async function renderRoster(isAdmin) {
+  if (!isAdmin) { hideRoster(); return; }
+  $("roster").classList.remove("hidden");
+  const run = rosterRun;
+  await loadRoster();
+  if (run !== rosterRun) return;
+  // show() also runs when the browser tab regains focus. Leave a form that is
+  // already open alone, so unsaved edits survive.
+  const id = new URL(window.location.href).searchParams.get("member");
+  if (id && id !== detail?.id) await loadDetail(id);
+}
+
+for (const id of ["roster-inactive", "roster-test"]) $(id).addEventListener("change", loadRoster);
+
+$("detail").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!detail) return;
+  const fields = {};
+  for (const name of DETAIL_FIELDS) {
+    const input = $(`f-${name}`);
+    const value = name === "dues_exempt" ? input.checked : input.value.trim() || null;
+    const before = name === "dues_exempt" ? detail.dues_exempt === true : detail[name] || null;
+    if (value !== before) fields[name] = value;
+  }
+  if (Object.keys(fields).length === 0) {
+    $("detail-msg").textContent = "No changes to save.";
+    return;
+  }
+  await writeDetail({ action: "update", fields }, "Saved.");
+});
+
+$("detail-archive").addEventListener("click", async () => {
+  if (!detail) return;
+  if (!detail.is_active) { await writeDetail({ action: "restore" }, "Restored."); return; }
+  if (!confirm(`Archive ${detail.first_name} ${detail.last_name}?`)) return;
+  await writeDetail({ action: "archive" }, "Archived.");
+});
+
 async function show() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) {
     $("signed-out").classList.remove("hidden");
     $("signed-in").classList.add("hidden");
     hideAdmin();
+    hideRoster();
     return;
   }
   $("signed-out").classList.add("hidden");
@@ -148,6 +360,7 @@ async function show() {
     for (const id of ["pending", "locked", "ok"]) $(id).classList.add("hidden");
     $("me").textContent = "";
     hideAdmin();
+    hideRoster();
     $("me-err").textContent = "We couldn't load your access. Reload the page to try again. If it keeps happening, contact an officer.";
     return;
   }
@@ -155,8 +368,12 @@ async function show() {
   const panel = me.tier === "anon" ? "pending" : me.tier === "locked" ? "locked" : "ok";
   for (const id of ["pending", "locked", "ok"]) $(id).classList.toggle("hidden", id !== panel);
   $("me").textContent = panel === "ok" ? JSON.stringify(me, null, 2) : "";
-  if (panel === "ok") await renderAdmin(session.access_token, me.isAdmin);
-  else hideAdmin();
+  if (panel === "ok") {
+    await Promise.all([renderAdmin(session.access_token, me.isAdmin), renderRoster(me.isAdmin)]);
+  } else {
+    hideAdmin();
+    hideRoster();
+  }
 }
 
 $("approve").addEventListener("click", async () => {
@@ -196,16 +413,6 @@ $("google").addEventListener("click", async () => {
     options: { redirectTo: window.location.origin },
   });
   if (error) $("err").textContent = error.message;
-});
-
-$("signin").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  $("err").textContent = "";
-  const { error } = await supabase.auth.signInWithPassword({
-    email: $("email").value.trim(), password: $("password").value,
-  });
-  if (error) { $("err").textContent = error.message; return; }
-  await show();
 });
 
 $("signout").addEventListener("click", async () => { await supabase.auth.signOut(); await show(); });
