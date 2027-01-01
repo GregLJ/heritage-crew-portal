@@ -52,6 +52,7 @@
 
  .report-table { overflow-x: auto; margin-bottom: 1rem; }
  #report-output h4 { margin-top: .75rem; }
+ #report-text { display: block; width: 100%; max-width: 48rem; font: inherit; padding: .5rem; border: 1px solid #bbb; border-radius: 4px; background: #fff; }
 
  #add { max-width: 48rem; }
  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 1rem; }
@@ -150,6 +151,7 @@
           </p>
           <p id="report-msg" role="status"></p>
           <div id="report-output"></div>
+          <textarea id="report-text" class="hidden" readonly aria-label="Report text for copying"></textarea>
         </div>
         <div id="panel-roster" class="off">
           <div class="split">
@@ -390,18 +392,17 @@ async function rosterApi(path, body) {
 }
 
 // ---- Reports ----
-let reportText = ""; // the report on the page, as tab-separated text for copying
-
 function clearReport() {
-  reportText = "";
   $("report-output").replaceChildren();
+  $("report-text").value = "";
+  $("report-text").classList.add("hidden");
   $("report-msg").textContent = "";
   $("report-copy").classList.add("hidden");
 }
 
-// The page and the copied text are both made from the same blocks:
-// { tag, text } for a line, or { columns, rows } for a table.
-function renderReport(blocks) {
+// Blocks are { tag, text } for a line, or { columns, rows } for a table. The text
+// is the version for pasting into a chat; "Copy report" copies that box as it is.
+function renderReport(blocks, text) {
   $("report-output").replaceChildren(...blocks.map((block) => {
     const element = document.createElement(block.tag ?? "div");
     if (block.tag) { element.textContent = block.text; return element; }
@@ -417,10 +418,9 @@ function renderReport(blocks) {
     element.append(table);
     return element;
   }));
-  const line = (cells) => cells.map((cell) => cell.replace(/\s+/g, " ")).join("\t");
-  reportText = blocks.map((block) => block.tag
-    ? (block.tag === "h3" || block.tag === "h4" ? "\n" : "") + block.text
-    : [block.columns, ...block.rows].map(line).join("\n")).join("\n") + "\n";
+  $("report-text").value = text;
+  $("report-text").rows = text.split("\n").length + 1;
+  $("report-text").classList.remove("hidden");
   $("report-copy").classList.remove("hidden");
 }
 
@@ -462,8 +462,56 @@ function eligibilityReport(data) {
   return blocks;
 }
 
+// One chat line under 70 characters. A longer one continues on an indented line,
+// breaking only between the parts, never inside a name.
+function chatLine(parts) {
+  const lines = [];
+  let line = "-";
+  for (const part of parts.filter(Boolean)) {
+    if (line.trim() !== "-" && line.length + 1 + part.length >= 70) {
+      lines.push(line);
+      line = " ";
+    }
+    line += ` ${part}`;
+  }
+  return [...lines, line].join("\n");
+}
+
+// The same report as plain text for a messenger: no tabs, tables or markdown.
+function eligibilityText(data) {
+  const clean = (text) => (text ?? "").replace(/\s+/g, " ").trim();
+  const name = (m) => clean(`${m.first_name} ${m.last_name}`);
+  const roadname = (m) => clean(m.roadname) && `(${clean(m.roadname)})`;
+  const shown = (status) => status === "Friend of" ? "Friend of the Club" : status;
+  const orNone = (lines) => lines.length ? lines : ["- none"];
+  const date = new Date(`${data.today}T00:00:00Z`).toLocaleDateString("en-US",
+    { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+  const now = LADDER.flatMap((next) => {
+    const group = data.members.filter((m) => m.eligible_now && m.next_status === next);
+    return group.length === 0 ? [] : [`${shown(group[0].status)} -> ${next}`,
+      ...group.map((m) => chatLine([name(m), roadname(m), `(since ${m.status_date})`]))];
+  });
+  const upcoming = data.members.filter((m) => m.days_until >= 1 && m.days_until <= 30)
+    .map((m) => chatLine([name(m), roadname(m),
+      `- ${m.eligible_on} (in ${m.days_until} ${m.days_until === 1 ? "day" : "days"})`]));
+  const undated = data.members.filter((m) => m.days_until === null)
+    .map((m) => chatLine([name(m), roadname(m), `- ${shown(m.status)}`]));
+
+  return [
+    `Eligibility report - ${date}`,
+    "", "ELIGIBLE NOW", ...orNone(now),
+    "", "UPCOMING - NEXT 30 DAYS", ...orNone(upcoming),
+    "", "NO DATE ON RECORD", ...orNone(undated),
+  ].join("\n");
+}
+
 const REPORTS = {
-  eligibility: { path: () => `/api/admin/reports/eligibility?today=${today()}`, build: eligibilityReport },
+  eligibility: {
+    path: () => `/api/admin/reports/eligibility?today=${today()}`,
+    build: eligibilityReport,
+    text: eligibilityText,
+  },
 };
 
 $("report-generate").addEventListener("click", async () => {
@@ -476,12 +524,14 @@ $("report-generate").addEventListener("click", async () => {
     $("report-msg").textContent = `Couldn't generate the report: ${e.message}.`;
     return;
   }
-  if (data) renderReport(report.build(data));
+  if (data) renderReport(report.build(data), report.text(data));
 });
+
+$("report-text").addEventListener("click", () => $("report-text").select());
 
 $("report-copy").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(reportText);
+    await navigator.clipboard.writeText($("report-text").value);
     $("report-msg").textContent = "Copied.";
   } catch (e) {
     console.error(e);
