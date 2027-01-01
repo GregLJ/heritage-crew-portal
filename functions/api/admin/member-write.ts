@@ -1,8 +1,8 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
-import { GROUPS, addNote, parseGroups, readContact, saveGroup } from "../../_shared/member-contact.ts";
-import { cleanText, isDate } from "../../_shared/validate.ts";
+import { addNote, readContact, saveGroup } from "../../_shared/member-contact.ts";
+import { GROUPS, isRealDate, parseGroups, trimText } from "../../_shared/member-validation.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -33,11 +33,11 @@ function parseFields(fields: object): Record<string, string | boolean | null> | 
       values[key] = value;
       continue;
     }
-    const text = cleanText(value);
+    const text = trimText(value);
     if (text === null) {
       if (rule.required) return `${key} is required`;
       if (value !== null) return `${key} must be text, or null to clear it`;
-    } else if (rule.type === "date" && !isDate(text)) {
+    } else if (rule.type === "date" && !isRealDate(text)) {
       return `${key} must be a date (YYYY-MM-DD)`;
     }
     values[key] = text;
@@ -64,7 +64,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (action === "add_note") {
-    const text = cleanText(note);
+    const text = trimText(note);
     if (text === null) return json({ error: "note is required" }, 400);
     const { data, error } = await addNote(db, memberId, text, caller.memberId);
     if (error?.code === "23503") return json({ error: "not found" }, 404); // no such member

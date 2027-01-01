@@ -1,7 +1,7 @@
 import { json } from "../../_shared/http.ts";
 import { serviceDb, callerUserId, type Env } from "../../_shared/db.ts";
 import { resolveTier, can } from "../../_shared/tier.ts";
-import { cleanText, isDate } from "../../_shared/validate.ts";
+import { isRealDate, parseGroups, trimText } from "../../_shared/member-validation.ts";
 
 const OPTIONAL_TEXT = ["roadname", "email", "phone", "notes"] as const;
 const OPTIONAL_DATES = ["date_joined", "date_of_birth"] as const;
@@ -21,19 +21,22 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const text = new Map<string, string | null>();
   for (const key of ["first_name", "last_name"]) {
-    const value = cleanText(body[key]);
+    const value = trimText(body[key]);
     if (value === null) return json({ error: `${key} is required` }, 400);
     text.set(key, value);
   }
   for (const key of [...OPTIONAL_TEXT, ...OPTIONAL_DATES]) {
     const value = body[key] ?? null;
     if (value !== null && typeof value !== "string") return json({ error: `${key} must be text` }, 400);
-    text.set(key, cleanText(value));
+    text.set(key, trimText(value));
   }
   for (const key of OPTIONAL_DATES) {
     const value = text.get(key);
-    if (value && !isDate(value)) return json({ error: `${key} must be a date (YYYY-MM-DD)` }, 400);
+    if (value && !isRealDate(value)) return json({ error: `${key} must be a date (YYYY-MM-DD)` }, 400);
   }
+  // Phone is the only one of the shared groups this form has.
+  const groups = parseGroups({ phone: { phone_number: text.get("phone") ?? null } });
+  if (typeof groups === "string") return json({ error: groups }, 400);
   if (body.confirmDuplicate !== undefined && typeof body.confirmDuplicate !== "boolean") {
     return json({ error: "confirmDuplicate must be true or false" }, 400);
   }
