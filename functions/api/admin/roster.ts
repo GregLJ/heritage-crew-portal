@@ -44,18 +44,29 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   if (e2) return json({ error: "status lookup failed" }, 500);
   const statusById = new Map((statuses ?? []).map((s) => [s.id, s]));
 
-  // Open, non-acting positions only: an acting officer sorts with their patch status.
   const { data: positions, error: e3 } = await db
-    .from("officer_positions").select("member_id, position_type_id")
-    .is("end_date", null).eq("is_acting", false);
+    .from("officer_positions").select("member_id, position_type_id, is_acting").is("end_date", null);
   if (e3) return json({ error: "officer lookup failed" }, 500);
-  const { data: types, error: e4 } = await db.from("officer_position_types").select("id, sort_order");
+  const { data: types, error: e4 } = await db.from("officer_position_types").select("id, sort_order, title");
   if (e4) return json({ error: "officer lookup failed" }, 500);
-  const typeOrder = new Map<number, number | null>((types ?? []).map((t) => [t.id, t.sort_order]));
+  const typeById = new Map((types ?? []).map((t) => [t.id, t]));
+  const held = (positions ?? []).map((p) => {
+    const type = typeById.get(p.position_type_id);
+    return {
+      memberId: p.member_id as string,
+      official: p.is_acting === false,
+      order: (type?.sort_order ?? 999) as number, // 999 is the column's default
+      title: `${type?.title ?? "Unknown position"}${p.is_acting ? " (acting)" : ""}`,
+    };
+  }).sort((a, b) => a.order - b.order);
+
+  // Every open title is shown. Only official ones count for the order: an acting
+  // officer sorts with their patch status.
+  const titles = new Map<string, string[]>();
   const officerOrder = new Map<string, number>(); // the lowest, if someone holds several
-  for (const p of positions ?? []) {
-    const order = typeOrder.get(p.position_type_id) ?? 999; // 999 is the column's default
-    officerOrder.set(p.member_id, Math.min(order, officerOrder.get(p.member_id) ?? order));
+  for (const h of held) {
+    titles.set(h.memberId, [...(titles.get(h.memberId) ?? []), h.title]);
+    if (h.official && !officerOrder.has(h.memberId)) officerOrder.set(h.memberId, h.order);
   }
 
   const rows = (members ?? []).map((m) => {
@@ -67,7 +78,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       position: officerOrder.get(m.id) ?? null,
       rank: (status?.rank_order ?? null) as number | null,
       since: (column ? dates[column] : null) as string | null,
-      member: { ...shown, status: status?.name ?? null },
+      member: { ...shown, status: status?.name ?? null, title: titles.get(m.id)?.join(", ") ?? null },
     };
   });
   // The query already put them in name order, and sort() keeps that order for ties.

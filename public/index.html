@@ -137,7 +137,7 @@
               <p id="roster-msg" role="status"></p>
               <div class="scroll">
                 <table>
-                  <thead><tr><th>Name</th><th>Roadname</th><th>Status</th><th>Active</th><th>Test</th><th></th></tr></thead>
+                  <thead><tr><th>Name</th><th>Roadname</th><th>Title</th><th>Status</th><th>Active</th><th>Test</th><th></th></tr></thead>
                   <tbody id="roster-body"></tbody>
                 </table>
               </div>
@@ -391,7 +391,7 @@ async function loadRoster() {
     view.textContent = "View";
     view.ariaLabel = `View ${m.first_name} ${m.last_name}`;
     view.addEventListener("click", () => selectMember(m.id));
-    return tableRow([`${m.last_name}, ${m.first_name}`, m.roadname ?? "", statusLabel(m.status),
+    return tableRow([`${m.last_name}, ${m.first_name}`, m.roadname ?? "", m.title ?? "", statusLabel(m.status),
       m.is_active ? "Yes" : "No", m.is_test ? "Yes" : "No", view]);
   }));
   $("roster-msg").textContent = data.members.length ? "" : "No members to show.";
